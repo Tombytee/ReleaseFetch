@@ -87,7 +87,9 @@ class AboutDeveloperSheetTest {
             }
         }
 
-        composeTestRule.onNodeWithTag("about_developer_button").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("settings_button").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dialog_about_button").assertIsDisplayed().performClick()
 
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.shadowMainLooper().idleFor(25L, TimeUnit.MILLISECONDS)
@@ -99,9 +101,9 @@ class AboutDeveloperSheetTest {
 
         composeTestRule.onNodeWithTag("about_developer_sheet").assertIsDisplayed()
         composeTestRule.onNodeWithTag("developer_avatar_frame").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Subham Kumar Prusty").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Subham Kumar Prusty 🇮🇳").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Built with ❤️ by Subham").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Neighbor's Eternal Struggle 🇮🇳💀").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Neighbour's Eternal Struggle 🇵🇰🤡").performScrollTo().assertIsDisplayed()
     }
 
     @Test

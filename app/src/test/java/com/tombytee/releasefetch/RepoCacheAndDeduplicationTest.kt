@@ -290,4 +290,85 @@ class RepoCacheAndDeduplicationTest {
         assertEquals(".APK", classified.recommendedAsset?.extensionBadgeLabel)
         assertTrue(classified.releaseNotes.length < 4_200)
     }
+
+    @Test
+    fun `repository requests 5 releases per page and caches subsequent pages without duplicate calls`() = runBlocking {
+        val requestedPerPage = mutableListOf<Int>()
+        val requestedPages = mutableListOf<Int>()
+
+        fun makeReleaseDto(index: Int): GitHubReleaseDto = GitHubReleaseDto(
+            id = index.toLong(),
+            tagName = "v1.$index.0",
+            name = "v1.$index.0",
+            draft = false,
+            prerelease = false,
+            publishedAt = "2026-11-10T00:00:00Z",
+            body = "Release $index",
+            assets = listOf(
+                GitHubAssetDto(
+                    id = index.toLong() * 100L,
+                    name = "app-v1.$index-arm64-v8a.apk",
+                    browserDownloadUrl = "https://example.com/$index.apk",
+                    size = 10_000_000L,
+                    downloadCount = index,
+                    contentType = "application/vnd.android.package-archive",
+                )
+            ),
+        )
+
+        val pagedApi = object : GitHubApiService {
+            override suspend fun getRepository(owner: String, repo: String): Response<GitHubRepoDto> {
+                return Response.success(
+                    GitHubRepoDto(1L, repo, "$owner/$repo", GitHubOwnerDto(owner, null))
+                )
+            }
+
+            override suspend fun getReleases(
+                owner: String,
+                repo: String,
+                perPage: Int,
+                page: Int,
+                ifNoneMatch: String?,
+            ): Response<List<GitHubReleaseDto>> {
+                requestedPerPage += perPage
+                requestedPages += page
+                val body = when (page) {
+                    1 -> (12 downTo 8).map(::makeReleaseDto) // 5 items
+                    2 -> (7 downTo 3).map(::makeReleaseDto)  // 5 items
+                    3 -> (2 downTo 1).map(::makeReleaseDto)  // 2 items (final page)
+                    else -> emptyList()
+                }
+                return Response.success(body)
+            }
+        }
+
+        val repository = GitHubReleaseRepository(pagedApi)
+        val id = RepoIdentifier("acme", "five-per-page")
+
+        val initial = repository.analyzeRepository(id, testDevice)
+        assertTrue(initial is ReleaseFetchOutcome.Success)
+        val repo1 = (initial as ReleaseFetchOutcome.Success).repository
+        assertEquals(listOf(5), requestedPerPage)
+        assertEquals(listOf(1), requestedPages)
+        assertEquals(5, repo1.rawReleases.size)
+        assertTrue(repo1.hasMoreReleases)
+
+        val page2 = repository.fetchReleasesPage(id, page = 2).getOrThrow()
+        assertEquals(5, page2.releases.size)
+        assertTrue(page2.hasMoreReleases)
+        assertEquals(listOf(5, 5), requestedPerPage)
+        assertEquals(listOf(1, 2), requestedPages)
+
+        // Scrolling back or re-requesting page 2 hits pageCache with zero additional API calls
+        val page2Cached = repository.fetchReleasesPage(id, page = 2).getOrThrow()
+        assertEquals(page2.releases.map { it.id }, page2Cached.releases.map { it.id })
+        assertEquals(2, requestedPages.size)
+
+        val page3 = repository.fetchReleasesPage(id, page = 3).getOrThrow()
+        assertEquals(2, page3.releases.size)
+        assertEquals(false, page3.hasMoreReleases)
+        assertEquals(listOf(5, 5, 5), requestedPerPage)
+        assertEquals(listOf(1, 2, 3), requestedPages)
+    }
 }
+

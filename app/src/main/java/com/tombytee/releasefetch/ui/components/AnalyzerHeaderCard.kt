@@ -3,6 +3,7 @@ package com.tombytee.releasefetch.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,14 +12,19 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
@@ -29,27 +35,34 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -57,6 +70,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,6 +80,8 @@ import com.tombytee.releasefetch.domain.DownloadItemState
 import com.tombytee.releasefetch.ui.theme.LocalReleaseColors
 import com.tombytee.releasefetch.ui.theme.MonoFontFamily
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private val ChipPillShape = RoundedCornerShape(8.dp)
 private val IconBoxShape = RoundedCornerShape(10.dp)
@@ -110,28 +126,20 @@ fun TopBrandBar(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (onOpenAboutDeveloper != null) {
-                IconButton(
+                androidx.compose.material3.FilledTonalIconButton(
                     onClick = onOpenAboutDeveloper,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .testTag("about_developer_button"),
+                        .testTag("settings_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = stringResource(R.string.about_developer_title),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        imageVector = androidx.compose.material.icons.Icons.Outlined.Settings,
+                        contentDescription = "Settings",
                     )
                 }
-            }
-
-            if (onCheckUpdates != null) {
-                CheckUpdatesHeaderButton(
-                    isCheckingUpdatesFlow = isCheckingUpdatesFlow,
-                    onCheckUpdates = onCheckUpdates,
-                )
             }
 
             DownloadsBadgeButton(
@@ -184,8 +192,9 @@ private fun DownloadsBadgeButton(
     onOpenDownloads: () -> Unit,
 ) {
     val activeDownloadCount by activeDownloadCountFlow.collectAsStateWithLifecycle()
-    val downloadsList by downloadsListFlow.collectAsStateWithLifecycle()
-    val totalDownloadCount = downloadsList.size
+    val totalDownloadCount by remember(downloadsListFlow) {
+        downloadsListFlow.map { it.size }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = downloadsListFlow.value.size)
 
     FilledTonalIconButton(
         onClick = onOpenDownloads,
@@ -335,6 +344,7 @@ fun DeviceSpecsBanner(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RepoAnalyzerInputCard(
     urlInputFlow: StateFlow<String>,
@@ -345,10 +355,57 @@ fun RepoAnalyzerInputCard(
     onAnalyzeClicked: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Collect urlInput and isLoading locally so keystrokes/load states never recompose the release list
-    val urlInput by urlInputFlow.collectAsStateWithLifecycle()
-    val isLoading by isLoadingFlow.collectAsStateWithLifecycle()
     val cardShape = MaterialTheme.shapes.large
+    val fieldShape = MaterialTheme.shapes.medium
+    val labelText = stringResource(R.string.repo_input_label)
+    val placeholderText = stringResource(R.string.repo_input_placeholder)
+    val clearDesc = stringResource(R.string.action_clear)
+
+    val textFieldState = rememberTextFieldState(initialText = urlInputFlow.value)
+    val interactionSource = remember { MutableInteractionSource() }
+
+    // Sync typed edits back to ViewModel asynchronously without forcing card recomposition
+    LaunchedEffect(textFieldState, onUrlInputChanged) {
+        snapshotFlow { textFieldState.text.toString() }
+            .distinctUntilChanged()
+            .collect { typed ->
+                onUrlInputChanged(typed)
+            }
+    }
+
+    // Apply external updates (Paste, Clear, Example Chip, canonical URL) to TextFieldState
+    LaunchedEffect(urlInputFlow, textFieldState) {
+        urlInputFlow.collect { externalValue ->
+            if (textFieldState.text.toString() != externalValue) {
+                textFieldState.setTextAndPlaceCursorAtEnd(externalValue)
+            }
+        }
+    }
+
+    val submitCurrentInput = remember(textFieldState, onUrlInputChanged, onAnalyzeClicked) {
+        {
+            onUrlInputChanged(textFieldState.text.toString())
+            onAnalyzeClicked()
+        }
+    }
+
+    val handleClear = remember(textFieldState, onClearClicked) {
+        {
+            textFieldState.setTextAndPlaceCursorAtEnd("")
+            onClearClicked()
+        }
+    }
+
+    val colors = OutlinedTextFieldDefaults.colors()
+    val textStyle = MaterialTheme.typography.bodyLarge.copy(
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+    val keyboardOptions = remember {
+        KeyboardOptions(
+            keyboardType = KeyboardType.Uri,
+            imeAction = ImeAction.Search,
+        )
+    }
 
     Column(
         modifier = modifier
@@ -358,105 +415,152 @@ fun RepoAnalyzerInputCard(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-            OutlinedTextField(
-                value = urlInput,
-                onValueChange = onUrlInputChanged,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("repo_url_input"),
-                label = { Text(stringResource(R.string.repo_input_label)) },
-                placeholder = {
-                    Text(
-                        text = stringResource(R.string.repo_input_placeholder),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Filled.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                },
-                trailingIcon = {
-                    if (urlInput.isNotEmpty() && !isLoading) {
-                        IconButton(
-                            onClick = onClearClicked,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("clear_url_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.action_clear),
-                            )
-                        }
-                    }
-                },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Search,
-                ),
-                keyboardActions = KeyboardActions(
-                    onSearch = {
-                        if (!isLoading) onAnalyzeClicked()
+        BasicTextField(
+            state = textFieldState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(
+                    minWidth = OutlinedTextFieldDefaults.MinWidth,
+                    minHeight = OutlinedTextFieldDefaults.MinHeight,
+                )
+                .testTag("repo_url_input"),
+            textStyle = textStyle,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            keyboardOptions = keyboardOptions,
+            onKeyboardAction = KeyboardActionHandler {
+                if (!isLoadingFlow.value) {
+                    submitCurrentInput()
+                }
+            },
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            interactionSource = interactionSource,
+            decorator = { innerTextField ->
+                val hasText by remember(textFieldState) {
+                    derivedStateOf { textFieldState.text.isNotEmpty() }
+                }
+                val isLoading by isLoadingFlow.collectAsStateWithLifecycle()
+                OutlinedTextFieldDefaults.DecorationBox(
+                    value = textFieldState.text.toString(),
+                    innerTextField = innerTextField,
+                    enabled = true,
+                    singleLine = true,
+                    visualTransformation = VisualTransformation.None,
+                    interactionSource = interactionSource,
+                    label = {
+                        Text(
+                            text = labelText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     },
-                ),
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AssistChip(
-                    onClick = onPasteClicked,
-                    enabled = !isLoading,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("paste_url_button"),
-                    label = { Text(stringResource(R.string.action_paste)) },
+                    placeholder = {
+                        Text(
+                            text = placeholderText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Filled.ContentPaste,
+                            imageVector = Icons.Filled.Search,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    trailingIcon = {
+                        if (hasText && !isLoading) {
+                            IconButton(
+                                onClick = handleClear,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("clear_url_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = clearDesc,
+                                )
+                            }
+                        }
+                    },
+                    colors = colors,
+                    container = {
+                        OutlinedTextFieldDefaults.Container(
+                            enabled = true,
+                            isError = false,
+                            interactionSource = interactionSource,
+                            colors = colors,
+                            shape = fieldShape,
                         )
                     },
                 )
+            },
+        )
 
-                Spacer(modifier = Modifier.weight(1f))
+        RepoInputActionsRow(
+            isLoadingFlow = isLoadingFlow,
+            onPasteClicked = onPasteClicked,
+            onAnalyzeClicked = submitCurrentInput,
+        )
+    }
+}
 
-                Button(
-                    onClick = onAnalyzeClicked,
-                    enabled = !isLoading,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("analyze_button"),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-                    shape = MaterialTheme.shapes.medium,
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.action_analyzing),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    } else {
-                        Text(
-                            text = stringResource(R.string.action_analyze),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
+@Composable
+private fun RepoInputActionsRow(
+    isLoadingFlow: StateFlow<Boolean>,
+    onPasteClicked: () -> Unit,
+    onAnalyzeClicked: () -> Unit,
+) {
+    val isLoading by isLoadingFlow.collectAsStateWithLifecycle()
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AssistChip(
+            onClick = onPasteClicked,
+            enabled = !isLoading,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("paste_url_button"),
+            label = { Text(stringResource(R.string.action_paste)) },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Filled.ContentPaste,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+        )
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        Button(
+            onClick = onAnalyzeClicked,
+            enabled = !isLoading,
+            modifier = Modifier
+                .height(48.dp)
+                .testTag("analyze_button"),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+            shape = MaterialTheme.shapes.medium,
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.action_analyzing),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.action_analyze),
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
+        }
     }
 }

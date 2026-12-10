@@ -12,23 +12,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -48,10 +40,6 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.tombytee.releasefetch.R
-import com.tombytee.releasefetch.domain.AssetClassifier
-import com.tombytee.releasefetch.domain.DownloadItemState
-import com.tombytee.releasefetch.domain.DownloadStatus
-import com.tombytee.releasefetch.ui.theme.LocalReleaseColors
 import com.tombytee.releasefetch.ui.theme.MonoFontFamily
 
 private val SkeletonPillShape = RoundedCornerShape(6.dp)
@@ -342,184 +330,6 @@ fun ErrorAnalysisCard(
                 modifier = Modifier.minimumInteractiveComponentSize(),
             ) {
                 Text("Back")
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun DownloadsBottomSheet(
-    downloads: List<DownloadItemState>,
-    onDismissSheet: () -> Unit,
-    onOpenSystemDownloads: () -> Unit,
-    onCancelDownload: (Long) -> Unit,
-    onDismissRecord: (Long) -> Unit,
-) {
-    val semanticColors = LocalReleaseColors.current
-    ModalBottomSheet(onDismissRequest = onDismissSheet) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = stringResource(R.string.downloads_drawer_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                OutlinedButton(
-                    onClick = onOpenSystemDownloads,
-                    modifier = Modifier.minimumInteractiveComponentSize(),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_open_downloads))
-                }
-            }
-
-            if (downloads.isEmpty()) {
-                Text(
-                    text = "No downloads started in this session yet. Tap Download on any release asset to fetch it in the background with live progress notifications.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 16.dp),
-                )
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    items(
-                        items = downloads,
-                        key = { it.assetId },
-                        contentType = { "download_item" },
-                    ) { item ->
-                        val isActive = item.status == DownloadStatus.QUEUED ||
-                            item.status == DownloadStatus.RUNNING ||
-                            item.status == DownloadStatus.PAUSED
-                        val rowShape = MaterialTheme.shapes.medium
-                        val subtitleText = when {
-                            item.status == DownloadStatus.FAILED && !item.errorMessage.isNullOrBlank() ->
-                                "${item.repoFullName} • ${item.errorMessage}"
-                            isActive && item.totalBytes > 0L ->
-                                "${item.repoFullName} • ${AssetClassifier.formatFileSize(item.downloadedBytes)} / ${AssetClassifier.formatFileSize(item.totalBytes)}"
-                            isActive && item.downloadedBytes > 0L ->
-                                "${item.repoFullName} • ${AssetClassifier.formatFileSize(item.downloadedBytes)}"
-                            item.totalBytes > 0L ->
-                                "${item.repoFullName} • ${AssetClassifier.formatFileSize(item.totalBytes)}"
-                            else ->
-                                "${item.repoFullName} • ${AssetClassifier.formatFileSize(item.downloadedBytes)}"
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), rowShape)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, rowShape)
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.fileName,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = subtitleText,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontFamily = MonoFontFamily,
-                                            color = if (item.status == DownloadStatus.FAILED) {
-                                                MaterialTheme.colorScheme.error
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-
-                                    TagPill(
-                                        text = when (item.status) {
-                                            DownloadStatus.QUEUED -> "Queued"
-                                            DownloadStatus.RUNNING -> if (item.isIndeterminate) "Downloading" else "${item.progressPercent}%"
-                                            DownloadStatus.PAUSED -> "Paused"
-                                            DownloadStatus.SUCCESSFUL -> "Saved"
-                                            DownloadStatus.FAILED -> "Failed"
-                                            DownloadStatus.IDLE -> "Idle"
-                                        },
-                                        containerColor = when (item.status) {
-                                            DownloadStatus.SUCCESSFUL -> semanticColors.recommendedContainer
-                                            DownloadStatus.FAILED -> MaterialTheme.colorScheme.errorContainer
-                                            else -> MaterialTheme.colorScheme.primaryContainer
-                                        },
-                                        contentColor = when (item.status) {
-                                            DownloadStatus.SUCCESSFUL -> semanticColors.onRecommendedContainer
-                                            DownloadStatus.FAILED -> MaterialTheme.colorScheme.onErrorContainer
-                                            else -> MaterialTheme.colorScheme.onPrimaryContainer
-                                        },
-                                    )
-
-                                    IconButton(
-                                        onClick = {
-                                            if (isActive) {
-                                                onCancelDownload(item.assetId)
-                                            } else {
-                                                onDismissRecord(item.assetId)
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("download_sheet_action_${item.assetId}"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Close,
-                                            contentDescription = if (isActive) {
-                                                stringResource(R.string.download_action_cancel)
-                                            } else {
-                                                "Dismiss download item"
-                                            },
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                }
-
-                                if (isActive) {
-                                    if (item.isIndeterminate || (item.status == DownloadStatus.QUEUED && item.progressPercent == 0)) {
-                                        LinearProgressIndicator(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(5.dp)
-                                                .clip(RoundedCornerShape(999.dp)),
-                                        )
-                                    } else {
-                                        LinearProgressIndicator(
-                                            progress = { item.progressPercent / 100f },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(5.dp)
-                                                .clip(RoundedCornerShape(999.dp)),
-                                        )
-                                    }
-                                }
-                        }
-                    }
-                }
             }
         }
     }

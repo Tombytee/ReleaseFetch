@@ -1,12 +1,16 @@
 package com.tombytee.releasefetch.data.download
 
+import android.Manifest
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,6 +49,12 @@ interface DownloadDestination {
 
 interface DownloadStorage {
     fun openDestination(context: Context, rawFileName: String): DownloadDestination
+    fun openDestination(
+        context: Context,
+        rawFileName: String,
+        downloadUrl: String? = null,
+        refererUrl: String? = null,
+    ): DownloadDestination = openDestination(context, rawFileName)
 }
 
 class OkHttpDownloadTransport(
@@ -145,12 +155,27 @@ class OkHttpDownloadTransport(
 object PlatformDownloadStorage : DownloadStorage {
 
     override fun openDestination(context: Context, rawFileName: String): DownloadDestination {
+        return openDestination(
+            context = context,
+            rawFileName = rawFileName,
+            downloadUrl = null,
+            refererUrl = null,
+        )
+    }
+
+    override fun openDestination(
+        context: Context,
+        rawFileName: String,
+        downloadUrl: String?,
+        refererUrl: String?,
+    ): DownloadDestination {
+        ReleaseFolderManager.verifyAndEnsureFolderOnDownload(context)
         val safeName = sanitizeFileName(rawFileName)
         val mimeType = resolveMimeType(safeName)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = context.contentResolver
-            val contentValues = ContentValues().apply {
+            val baseValues = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                 put(
@@ -159,9 +184,23 @@ object PlatformDownloadStorage : DownloadStorage {
                 )
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
+            val enrichedValues = ContentValues(baseValues).apply {
+                if (!downloadUrl.isNullOrBlank()) {
+                    put(MediaStore.DownloadColumns.DOWNLOAD_URI, downloadUrl)
+                }
+                if (!refererUrl.isNullOrBlank()) {
+                    put(MediaStore.DownloadColumns.REFERER_URI, refererUrl)
+                }
+            }
 
             val insertedUri = try {
-                resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
+                resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, enrichedValues)
+            } catch (_: IllegalArgumentException) {
+                try {
+                    resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, baseValues)
+                } catch (_: Exception) {
+                    null
+                }
             } catch (_: Exception) {
                 null
             }
@@ -187,17 +226,44 @@ object PlatformDownloadStorage : DownloadStorage {
             }
         }
 
-        val downloadsDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-            ?: File(context.filesDir, "downloads")
+        val publicReleaseFetchDir = resolveWritablePublicReleaseFetchDir(context)
+        val downloadsDir = publicReleaseFetchDir
+            ?: File(
+                context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                    ?: File(context.filesDir, "downloads"),
+                RELEASE_FETCH_FOLDER,
+            )
         if (!downloadsDir.exists()) {
             downloadsDir.mkdirs()
         }
         val targetFile = createUniqueFile(downloadsDir, safeName)
         return FileDownloadDestination(
+            context = context.applicationContext,
             file = targetFile,
+            mimeType = mimeType,
+            scanOnCommit = publicReleaseFetchDir != null,
             outputStream = FileOutputStream(targetFile),
         )
     }
+
+    private fun resolveWritablePublicReleaseFetchDir(context: Context): File? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return null
+        if (Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) return null
+        val hasPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasPermission) return null
+
+        val publicDownloads = Environment.getExternalStoragePublicDirectory(
+            Environment.DIRECTORY_DOWNLOADS,
+        ) ?: return null
+        val dir = File(publicDownloads, RELEASE_FETCH_FOLDER)
+        val ready = dir.exists() || dir.mkdirs()
+        return if (ready && dir.isDirectory && dir.canWrite()) dir else null
+    }
+
+    private const val RELEASE_FETCH_FOLDER = "ReleaseFetch"
 
     fun sanitizeFileName(raw: String): String {
         val cleaned = raw.trim().replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -265,7 +331,10 @@ private class MediaStoreDownloadDestination(
 }
 
 private class FileDownloadDestination(
+    private val context: Context,
     private val file: File,
+    private val mimeType: String,
+    private val scanOnCommit: Boolean,
     override val outputStream: OutputStream,
 ) : DownloadDestination {
     override val uriString: String = Uri.fromFile(file).toString()
@@ -278,6 +347,17 @@ private class FileDownloadDestination(
         try {
             outputStream.close()
         } catch (_: Exception) {
+        }
+        if (scanOnCommit) {
+            try {
+                MediaScannerConnection.scanFile(
+                    context,
+                    arrayOf(file.absolutePath),
+                    arrayOf(mimeType),
+                    null,
+                )
+            } catch (_: Exception) {
+            }
         }
     }
 

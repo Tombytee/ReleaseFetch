@@ -390,6 +390,17 @@ object AssetClassifier {
         }
     }
 
+    fun formatTransferSpeed(bytesPerSecond: Long): String {
+        if (bytesPerSecond <= 0L) return ""
+        return "${formatFileSize(bytesPerSecond)}/s"
+    }
+
+    fun formatModifiedDate(epochMs: Long): String {
+        if (epochMs <= 0L) return "Date unknown"
+        val formatter = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, Locale.getDefault())
+        return formatter.format(java.util.Date(epochMs))
+    }
+
     fun formatPublishedDate(isoTimestamp: String?): String {
         if (isoTimestamp.isNullOrBlank()) return "Release date unknown"
         return isoTimestamp.substringBefore('T')

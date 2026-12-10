@@ -209,8 +209,8 @@ class GitHubReleaseRepository(
                 return ReleaseFetchOutcome.Failure(mapHttpError(releasesResponse.code(), canonicalIdentifier))
             }
 
-            val releaseDtos = releasesResponse.body().orEmpty()
-                .filter { !it.draft }
+            val rawDtos = releasesResponse.body().orEmpty()
+            val releaseDtos = rawDtos.filter { !it.draft }
 
             if (releaseDtos.isEmpty()) {
                 return ReleaseFetchOutcome.NoReleases(
@@ -221,7 +221,7 @@ class GitHubReleaseRepository(
             }
 
             val linkHeader = releasesResponse.headers()["Link"]
-            val hasMore = linkHeader?.contains("rel=\"next\"") ?: (releaseDtos.size >= RELEASES_PAGE_SIZE)
+            val hasMore = linkHeader?.contains("rel=\"next\"") ?: (rawDtos.size >= RELEASES_PAGE_SIZE)
             val responseEtag = releasesResponse.headers()["ETag"]
 
             val rawReleases = withContext(Dispatchers.Default) {
@@ -364,9 +364,10 @@ class GitHubReleaseRepository(
                 return Result.failure(IllegalStateException(mapHttpError(response.code(), identifier)))
             }
 
-            val dtos = response.body().orEmpty().filter { !it.draft }
+            val rawDtos = response.body().orEmpty()
+            val dtos = rawDtos.filter { !it.draft }
             val linkHeader = response.headers()["Link"]
-            val hasMore = linkHeader?.contains("rel=\"next\"") ?: (dtos.size >= RELEASES_PAGE_SIZE)
+            val hasMore = linkHeader?.contains("rel=\"next\"") ?: (rawDtos.size >= RELEASES_PAGE_SIZE)
             val responseEtag = response.headers()["ETag"]
             val mapped = withContext(Dispatchers.Default) {
                 dtos.map { it.toRawRelease() }
@@ -476,9 +477,9 @@ class GitHubReleaseRepository(
     }
 
     companion object {
-        const val RELEASES_PAGE_SIZE = 10
+        const val RELEASES_PAGE_SIZE = 5
         private const val MAX_CACHED_REPOS = 12
-        private const val MAX_CACHED_PAGES = 30
+        private const val MAX_CACHED_PAGES = 50
         private const val CACHE_TTL_MS = 5 * 60 * 1000L
         private const val HTTP_NOT_MODIFIED = 304
     }

@@ -6,37 +6,39 @@
 -keepattributes Signature,InnerClasses,EnclosingMethod
 -keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations
 
-# Retrofit service interface & DTOs used for GitHub Releases API
+# Retrofit service interface for GitHub Releases API
 -keep,allowobfuscation interface com.tombytee.releasefetch.data.remote.GitHubApiService { *; }
--keepnames class com.tombytee.releasefetch.data.remote.GitHubOwnerDto
--keepnames class com.tombytee.releasefetch.data.remote.GitHubRepoDto
--keepnames class com.tombytee.releasefetch.data.remote.GitHubAssetDto
--keepnames class com.tombytee.releasefetch.data.remote.GitHubReleaseDto
--keepclassmembers class com.tombytee.releasefetch.data.remote.*Dto { *; }
 
-# Moshi KSP-generated JsonAdapters looked up reflectively by class name
--keep class com.tombytee.releasefetch.data.remote.*JsonAdapter {
+# Keep names & constructors of @JsonClass(generateAdapter = true) DTOs so Moshi's KSP-generated
+# adapters and DefaultConstructorMarker reflective fallback work safely under R8 full mode,
+# while allowing R8 to strip unused data-class copy/component/toString methods.
+-if @com.squareup.moshi.JsonClass class com.tombytee.releasefetch.**
+-keepnames class <1>
+-if @com.squareup.moshi.JsonClass class com.tombytee.releasefetch.**
+-keepclassmembers class <1> {
+    <init>(...);
+}
+-keep class * extends com.squareup.moshi.JsonAdapter {
     public <init>(com.squareup.moshi.Moshi);
 }
--keep class com.tombytee.releasefetch.data.local.*JsonAdapter {
-    public <init>(com.squareup.moshi.Moshi);
-}
--keep class com.tombytee.releasefetch.data.update.*JsonAdapter {
-    public <init>(com.squareup.moshi.Moshi);
-}
--keepnames class com.tombytee.releasefetch.data.local.CachedRaw*
--keepclassmembers class com.tombytee.releasefetch.data.local.CachedRaw* { *; }
--keepnames class com.tombytee.releasefetch.data.update.*Dto
--keepclassmembers class com.tombytee.releasefetch.data.update.*Dto { *; }
 
-# Room Database & Entities
+# Room Database & Entities (Room.databaseBuilder looks up <Database>_Impl reflectively)
 -keep class * extends androidx.room.RoomDatabase {
     public <init>();
 }
--keepclassmembers class com.tombytee.releasefetch.data.local.SavedRepoEntity { *; }
--keepclassmembers class com.tombytee.releasefetch.data.local.CachedRepoPageEntity { *; }
+-keepclassmembers @androidx.room.Entity class com.tombytee.releasefetch.** {
+    <init>(...);
+}
 
 # Keep ViewModel constructors used via ViewModelProvider.Factory
 -keepclassmembers class * extends androidx.lifecycle.ViewModel {
     <init>(...);
+}
+
+# Strip verbose/debug/info Android Log calls in release builds
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int i(...);
+    public static int d(...);
 }

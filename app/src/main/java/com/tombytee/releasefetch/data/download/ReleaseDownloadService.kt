@@ -7,6 +7,9 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
+import com.tombytee.releasefetch.data.local.AppDatabase
+import com.tombytee.releasefetch.data.local.DownloadedApkDao
+import com.tombytee.releasefetch.data.local.DownloadedApkEntity
 import com.tombytee.releasefetch.domain.DownloadItemState
 import com.tombytee.releasefetch.domain.DownloadStatus
 import kotlinx.coroutines.CancellationException
@@ -30,6 +33,7 @@ class ReleaseDownloadService : Service() {
     private val serviceJob = SupervisorJob()
     private val serviceScope by lazy { CoroutineScope(serviceJob + ioDispatcher) }
     private val activeJobs = ConcurrentHashMap<Long, Job>()
+    private val timedOutAssetIds = ConcurrentHashMap.newKeySet<Long>()
     private val downloadSemaphore = Semaphore(MAX_CONCURRENT_DOWNLOADS)
     private var isForegroundStarted = false
 
@@ -53,6 +57,8 @@ class ReleaseDownloadService : Service() {
                 val downloadUrl = intent.getStringExtra(EXTRA_DOWNLOAD_URL).orEmpty()
                 val repoFullName = intent.getStringExtra(EXTRA_REPO_FULL_NAME).orEmpty()
                 val totalBytes = intent.getLongExtra(EXTRA_TOTAL_BYTES, 0L)
+                val releaseId = intent.getLongExtra(EXTRA_RELEASE_ID, 0L)
+                val releaseTag = intent.getStringExtra(EXTRA_RELEASE_TAG).orEmpty()
                 val downloadId = intent.getLongExtra(EXTRA_DOWNLOAD_ID, -1L)
                     .takeIf { it > 0L } ?: DownloadStateStore.nextDownloadId()
 
@@ -71,6 +77,8 @@ class ReleaseDownloadService : Service() {
                     downloadUrl = downloadUrl,
                     repoFullName = repoFullName,
                     expectedTotalBytes = totalBytes,
+                    releaseId = releaseId,
+                    releaseTag = releaseTag,
                 )
             }
 
@@ -102,6 +110,7 @@ class ReleaseDownloadService : Service() {
         // Android 15+ dataSync FGS timeout compliance: stop active transfers & stopSelf promptly
         val activeIds = activeJobs.keys.toList()
         for (assetId in activeIds) {
+            timedOutAssetIds.add(assetId)
             activeJobs.remove(assetId)?.cancel()
             DownloadStateStore.update(assetId) { existing ->
                 existing.copy(
@@ -154,6 +163,8 @@ class ReleaseDownloadService : Service() {
         downloadUrl: String,
         repoFullName: String,
         expectedTotalBytes: Long,
+        releaseId: Long,
+        releaseTag: String,
     ) {
         // Cancel any duplicate download for the same asset
         activeJobs.remove(assetId)?.cancel()
@@ -190,11 +201,20 @@ class ReleaseDownloadService : Service() {
                         activeItems = DownloadStateStore.activeItems(),
                     )
 
-                    val opened = storageFactory().openDestination(applicationContext, fileName)
+                    val refererUrl = buildGitHubRefererUrl(repoFullName, releaseTag)
+                    val opened = storageFactory().openDestination(
+                        context = applicationContext,
+                        rawFileName = fileName,
+                        downloadUrl = downloadUrl,
+                        refererUrl = refererUrl,
+                    )
                     destination = opened
 
                     var lastNotifiedPercent = -1
                     var lastNotifiedAtMs = 0L
+                    var lastSpeedSampleTimeMs = System.currentTimeMillis()
+                    var lastSpeedSampleBytes = 0L
+                    var smoothedBytesPerSec = 0L
 
                     val result = transportFactory().downloadToStream(
                         url = downloadUrl,
@@ -209,6 +229,20 @@ class ReleaseDownloadService : Service() {
                             0
                         }
 
+                        val now = System.currentTimeMillis()
+                        val elapsedMs = now - lastSpeedSampleTimeMs
+                        if (elapsedMs >= 350L && downloaded >= lastSpeedSampleBytes) {
+                            val deltaBytes = downloaded - lastSpeedSampleBytes
+                            val instantRate = (deltaBytes * 1000L) / elapsedMs.coerceAtLeast(1L)
+                            smoothedBytesPerSec = if (smoothedBytesPerSec <= 0L) {
+                                instantRate
+                            } else {
+                                (smoothedBytesPerSec * 6L + instantRate * 4L) / 10L
+                            }
+                            lastSpeedSampleTimeMs = now
+                            lastSpeedSampleBytes = downloaded
+                        }
+
                         DownloadStateStore.update(assetId) { current ->
                             current.copy(
                                 downloadedBytes = downloaded,
@@ -216,10 +250,10 @@ class ReleaseDownloadService : Service() {
                                 status = DownloadStatus.RUNNING,
                                 progressPercent = percent,
                                 isIndeterminate = indeterminate,
+                                bytesPerSecond = smoothedBytesPerSec,
                             )
                         }
 
-                        val now = System.currentTimeMillis()
                         if (percent != lastNotifiedPercent &&
                             (now - lastNotifiedAtMs >= NOTIFICATION_UPDATE_INTERVAL_MS || percent - lastNotifiedPercent >= 5)
                         ) {
@@ -242,6 +276,7 @@ class ReleaseDownloadService : Service() {
                         localUri = opened.uriString,
                         errorMessage = null,
                         isIndeterminate = false,
+                        bytesPerSecond = 0L,
                     ) ?: DownloadItemState(
                         downloadId = downloadId,
                         assetId = assetId,
@@ -252,7 +287,27 @@ class ReleaseDownloadService : Service() {
                         status = DownloadStatus.SUCCESSFUL,
                         progressPercent = 100,
                         localUri = opened.uriString,
+                        bytesPerSecond = 0L,
                     )
+
+                    if (ApkInstallHelper.isApkFileName(fileName) && !opened.uriString.isNullOrBlank()) {
+                        runCatching {
+                            downloadedApkDaoProvider(applicationContext).upsert(
+                                DownloadedApkEntity(
+                                    assetId = assetId,
+                                    repoFullName = repoFullName,
+                                    releaseId = releaseId,
+                                    releaseTag = releaseTag,
+                                    assetName = fileName,
+                                    downloadUrl = downloadUrl,
+                                    localUri = opened.uriString!!,
+                                    totalBytes = result.totalBytes,
+                                    downloadedBytes = result.downloadedBytes,
+                                    downloadedAtMs = System.currentTimeMillis(),
+                                )
+                            )
+                        }
+                    }
 
                     ReleaseDownloadNotificationHelper.postCompletionNotification(
                         context = applicationContext,
@@ -262,7 +317,9 @@ class ReleaseDownloadService : Service() {
                 }
             } catch (e: CancellationException) {
                 destination?.abort()
-                DownloadStateStore.remove(assetId)
+                if (!timedOutAssetIds.remove(assetId)) {
+                    DownloadStateStore.remove(assetId)
+                }
                 throw e
             } catch (e: Exception) {
                 destination?.abort()
@@ -271,6 +328,7 @@ class ReleaseDownloadService : Service() {
                     status = DownloadStatus.FAILED,
                     errorMessage = reason,
                     isIndeterminate = false,
+                    bytesPerSecond = 0L,
                 ) ?: DownloadItemState(
                     downloadId = downloadId,
                     assetId = assetId,
@@ -281,6 +339,7 @@ class ReleaseDownloadService : Service() {
                     status = DownloadStatus.FAILED,
                     progressPercent = 0,
                     errorMessage = reason,
+                    bytesPerSecond = 0L,
                 )
                 ReleaseDownloadNotificationHelper.postFailureNotification(
                     context = applicationContext,
@@ -334,6 +393,17 @@ class ReleaseDownloadService : Service() {
         }
     }
 
+    private fun buildGitHubRefererUrl(repoFullName: String, releaseTag: String): String? {
+        val repo = repoFullName.trim().trim('/')
+        if (repo.isBlank() || !repo.contains('/')) return null
+        val tag = releaseTag.trim()
+        return if (tag.isNotBlank()) {
+            "https://github.com/$repo/releases/tag/$tag"
+        } else {
+            "https://github.com/$repo/releases"
+        }
+    }
+
     companion object {
         const val ACTION_START_DOWNLOAD = "com.tombytee.releasefetch.action.START_DOWNLOAD"
         const val ACTION_CANCEL_DOWNLOAD = "com.tombytee.releasefetch.action.CANCEL_DOWNLOAD"
@@ -345,6 +415,8 @@ class ReleaseDownloadService : Service() {
         const val EXTRA_DOWNLOAD_URL = "extra_download_url"
         const val EXTRA_REPO_FULL_NAME = "extra_repo_full_name"
         const val EXTRA_TOTAL_BYTES = "extra_total_bytes"
+        const val EXTRA_RELEASE_ID = "extra_release_id"
+        const val EXTRA_RELEASE_TAG = "extra_release_tag"
 
         private const val MAX_CONCURRENT_DOWNLOADS = 2
         private const val NOTIFICATION_UPDATE_INTERVAL_MS = 400L
@@ -354,6 +426,11 @@ class ReleaseDownloadService : Service() {
 
         @Volatile
         internal var storageFactory: () -> DownloadStorage = { PlatformDownloadStorage }
+
+        @Volatile
+        internal var downloadedApkDaoProvider: (Context) -> DownloadedApkDao = { context ->
+            AppDatabase.getInstance(context.applicationContext).downloadedApkDao()
+        }
 
         @Volatile
         internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -366,6 +443,8 @@ class ReleaseDownloadService : Service() {
             downloadUrl: String,
             repoFullName: String,
             totalBytes: Long,
+            releaseId: Long = 0L,
+            releaseTag: String = "",
         ): Intent = Intent(context, ReleaseDownloadService::class.java).apply {
             action = ACTION_START_DOWNLOAD
             putExtra(EXTRA_DOWNLOAD_ID, downloadId)
@@ -374,6 +453,8 @@ class ReleaseDownloadService : Service() {
             putExtra(EXTRA_DOWNLOAD_URL, downloadUrl)
             putExtra(EXTRA_REPO_FULL_NAME, repoFullName)
             putExtra(EXTRA_TOTAL_BYTES, totalBytes)
+            putExtra(EXTRA_RELEASE_ID, releaseId)
+            putExtra(EXTRA_RELEASE_TAG, releaseTag)
         }
 
         fun createCancelIntent(context: Context, assetId: Long): Intent =

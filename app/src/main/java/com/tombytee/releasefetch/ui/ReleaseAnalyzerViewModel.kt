@@ -1,10 +1,22 @@
 package com.tombytee.releasefetch.ui
 
+import android.content.Context
+import android.content.Intent
+import android.content.IntentSender
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.tombytee.releasefetch.data.download.ApkDeleteResult
+import com.tombytee.releasefetch.data.download.ApkInstallHelper
+import com.tombytee.releasefetch.data.download.ApkInstallPreparation
+import com.tombytee.releasefetch.data.download.ApkLibraryHelper
+import com.tombytee.releasefetch.data.download.ApkSortOrder
+import com.tombytee.releasefetch.data.download.ApkStorageSummary
 import com.tombytee.releasefetch.data.download.DownloadController
+import com.tombytee.releasefetch.data.download.FolderAccessState
+import com.tombytee.releasefetch.data.download.ScannedApkFile
 import com.tombytee.releasefetch.data.local.RepoHistoryRepository
 import com.tombytee.releasefetch.data.local.SavedRepoEntity
 import com.tombytee.releasefetch.data.remote.GitHubReleaseRepository
@@ -30,7 +42,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -101,6 +115,7 @@ class ReleaseAnalyzerViewModel(
 
     private var analyzeJob: Job? = null
     private var loadMoreJob: Job? = null
+    private var syncApksJob: Job? = null
     private val requestedPages = HashSet<Pair<String, Int>>()
 
     val pinnedRepos: StateFlow<List<SavedRepoEntity>> = historyRepository.pinnedRepos
@@ -128,8 +143,109 @@ class ReleaseAnalyzerViewModel(
     val downloadsByAssetId: StateFlow<Map<Long, DownloadItemState>> =
         downloadController.downloadsByAssetId
 
+    val folderAccessState: StateFlow<FolderAccessState> =
+        downloadController.folderAccessState
+
+    private val _apkExistsByAssetId = MutableStateFlow<Map<Long, Boolean>>(emptyMap())
+    val apkExistsByAssetId: StateFlow<Map<Long, Boolean>> = _apkExistsByAssetId.asStateFlow()
+
+    private val _folderBannerDismissed = MutableStateFlow(false)
+    val folderBannerDismissed: StateFlow<Boolean> = _folderBannerDismissed.asStateFlow()
+
+    private val _apkSearchQuery = MutableStateFlow("")
+    val apkSearchQuery: StateFlow<String> = _apkSearchQuery.asStateFlow()
+
+    private val _apkSortOrder = MutableStateFlow(ApkSortOrder.NEWEST)
+    val apkSortOrder: StateFlow<ApkSortOrder> = _apkSortOrder.asStateFlow()
+
+    private val _isScanningLibrary = MutableStateFlow(false)
+    val isScanningLibrary: StateFlow<Boolean> = _isScanningLibrary.asStateFlow()
+
+    private var libraryScanJob: Job? = null
+
+    val libraryApks: StateFlow<List<ScannedApkFile>> = downloadController.libraryScanState
+        .map { it.apks }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    val libraryHasSafGrant: StateFlow<Boolean> = downloadController.libraryScanState
+        .map { it.hasSafGrant }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = false,
+        )
+
+    val storageSummary: StateFlow<ApkStorageSummary> = libraryApks
+        .map { ApkLibraryHelper.summarizeStorage(it) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = ApkStorageSummary(0, 0L),
+        )
+
+    val filteredLibraryApks: StateFlow<List<ScannedApkFile>> = combine(
+        libraryApks,
+        _apkSearchQuery,
+        _apkSortOrder,
+    ) { apks, query, sort ->
+        ApkLibraryHelper.filterAndSort(apks, query, sort)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    init {
+        observeReleaseListRefreshes()
+        observeDownloadTransitions()
+    }
+
     val downloadsList: StateFlow<List<DownloadItemState>> = downloadsByAssetId
         .map { map -> map.values.sortedByDescending { it.downloadId } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    val activeDownloadsList: StateFlow<List<DownloadItemState>> = downloadsList
+        .map { items ->
+            items.filter {
+                it.status == DownloadStatus.QUEUED ||
+                    it.status == DownloadStatus.RUNNING ||
+                    it.status == DownloadStatus.PAUSED
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    val failedDownloadsList: StateFlow<List<DownloadItemState>> = downloadsList
+        .map { items ->
+            items.filter { it.status == DownloadStatus.FAILED }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    val completedNonApkDownloads: StateFlow<List<DownloadItemState>> = downloadsList
+        .map { items ->
+            items.filter {
+                it.status == DownloadStatus.SUCCESSFUL &&
+                    !ApkInstallHelper.isApkFileName(it.fileName)
+            }
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -161,6 +277,7 @@ class ReleaseAnalyzerViewModel(
     fun resetToHome() {
         analyzeJob?.cancel()
         loadMoreJob?.cancel()
+        syncApksJob?.cancel()
         requestedPages.clear()
         _analysisState.value = AnalysisState.Idle
     }
@@ -213,15 +330,21 @@ class ReleaseAnalyzerViewModel(
                             )
 
                             launch(Dispatchers.IO) {
-                                historyRepository.recordAnalysis(
-                                    fullName = analyzed.canonicalFullName,
-                                    owner = analyzed.identifier.owner,
-                                    repoName = analyzed.identifier.repo,
-                                    avatarUrl = analyzed.ownerAvatarUrl,
-                                    latestTag = activeClassified.tagName,
-                                    assetCount = activeClassified.assets.size,
-                                    hasReleases = true,
-                                )
+                                try {
+                                    historyRepository.recordAnalysis(
+                                        fullName = analyzed.canonicalFullName,
+                                        owner = analyzed.identifier.owner,
+                                        repoName = analyzed.identifier.repo,
+                                        avatarUrl = analyzed.ownerAvatarUrl,
+                                        latestTag = activeClassified.tagName,
+                                        assetCount = activeClassified.assets.size,
+                                        hasReleases = true,
+                                    )
+                                } catch (c: kotlinx.coroutines.CancellationException) {
+                                    throw c
+                                } catch (_: Exception) {
+                                    // History persistence is best-effort and must not crash analysis
+                                }
                             }
                         }
 
@@ -232,15 +355,21 @@ class ReleaseAnalyzerViewModel(
                             )
 
                             launch(Dispatchers.IO) {
-                                historyRepository.recordAnalysis(
-                                    fullName = outcome.canonicalFullName,
-                                    owner = outcome.identifier.owner,
-                                    repoName = outcome.identifier.repo,
-                                    avatarUrl = outcome.ownerAvatarUrl,
-                                    latestTag = null,
-                                    assetCount = 0,
-                                    hasReleases = false,
-                                )
+                                try {
+                                    historyRepository.recordAnalysis(
+                                        fullName = outcome.canonicalFullName,
+                                        owner = outcome.identifier.owner,
+                                        repoName = outcome.identifier.repo,
+                                        avatarUrl = outcome.ownerAvatarUrl,
+                                        latestTag = null,
+                                        assetCount = 0,
+                                        hasReleases = false,
+                                    )
+                                } catch (c: kotlinx.coroutines.CancellationException) {
+                                    throw c
+                                } catch (_: Exception) {
+                                    // History persistence is best-effort and must not crash analysis
+                                }
                             }
                         }
 
@@ -273,6 +402,297 @@ class ReleaseAnalyzerViewModel(
             visibleAssetLimit = initialLimit,
             hasMoreAssetsToReveal = initialLimit < totalForPlatform,
         )
+    }
+
+    private fun observeReleaseListRefreshes() {
+        viewModelScope.launch {
+            _analysisState
+                .map { state ->
+                    when (state) {
+                        is AnalysisState.Ready -> Triple(
+                            state.repository.canonicalFullName,
+                            state.activeRelease,
+                            state.repository.rawReleases.size,
+                        )
+
+                        else -> null
+                    }
+                }
+                .distinctUntilChanged { old, new ->
+                    old?.first == new?.first &&
+                        old?.second?.id == new?.second?.id &&
+                        old?.third == new?.third
+                }
+                .collect { target ->
+                    if (target == null) {
+                        syncApksJob?.cancel()
+                        _apkExistsByAssetId.value = emptyMap()
+                    } else {
+                        syncDownloadedApksForRelease(
+                            repoFullName = target.first,
+                            release = target.second,
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun observeDownloadTransitions() {
+        viewModelScope.launch {
+            var previousDownloads: Map<Long, DownloadItemState> = downloadController.downloadsByAssetId.value
+            downloadController.downloadsByAssetId.collect { latestDownloads ->
+                val completedApkAssetIds = latestDownloads.entries
+                    .filter { (assetId, latestItem) ->
+                        val prevItem = previousDownloads[assetId]
+                        latestItem.status == DownloadStatus.SUCCESSFUL &&
+                            prevItem?.status != DownloadStatus.SUCCESSFUL &&
+                            ApkInstallHelper.isApkFileName(latestItem.fileName)
+                    }
+                    .mapTo(HashSet()) { it.key }
+
+                val currentReady = _analysisState.value as? AnalysisState.Ready
+                var scannedForCompletedAsset = false
+                if (currentReady != null) {
+                    val repoFullName = currentReady.repository.canonicalFullName
+                    val activeRelease = currentReady.activeRelease
+                    val pendingUpdates = HashMap<Long, Boolean>()
+
+                    for (asset in activeRelease.assets) {
+                        if (!ApkInstallHelper.isApkFileName(asset.name)) {
+                            continue
+                        }
+                        val prevItem = previousDownloads[asset.id]
+                        val latestItem = latestDownloads[asset.id]
+                        if (latestItem?.status == DownloadStatus.SUCCESSFUL &&
+                            prevItem?.status != DownloadStatus.SUCCESSFUL
+                        ) {
+                            scannedForCompletedAsset = true
+                            pendingUpdates[asset.id] = downloadController.checkApkExists(
+                                repoFullName = repoFullName,
+                                release = activeRelease,
+                                asset = asset,
+                            )
+                        } else if (
+                            (prevItem?.status == DownloadStatus.SUCCESSFUL &&
+                                (latestItem == null || latestItem.status == DownloadStatus.FAILED)) ||
+                            (latestItem?.status == DownloadStatus.FAILED && prevItem?.status != DownloadStatus.FAILED)
+                        ) {
+                            if (_apkExistsByAssetId.value[asset.id] != false) {
+                                pendingUpdates[asset.id] = false
+                            }
+                        }
+                    }
+
+                    if (pendingUpdates.isNotEmpty()) {
+                        val latestReady = _analysisState.value as? AnalysisState.Ready
+                        if (latestReady != null &&
+                            latestReady.repository.canonicalFullName == repoFullName &&
+                            latestReady.activeRelease.id == activeRelease.id
+                        ) {
+                            _apkExistsByAssetId.value = _apkExistsByAssetId.value + pendingUpdates
+                        }
+                    }
+                }
+
+                if (completedApkAssetIds.isNotEmpty() && !scannedForCompletedAsset) {
+                    launch {
+                        downloadController.scanApkLibrary()
+                    }
+                }
+                previousDownloads = latestDownloads
+            }
+        }
+    }
+
+    suspend fun checkApkExists(
+        repoFullName: String,
+        release: ClassifiedRelease,
+        asset: ClassifiedAsset,
+    ): Boolean {
+        val exists = downloadController.checkApkExists(repoFullName, release, asset)
+        val latestReady = _analysisState.value as? AnalysisState.Ready
+        if (latestReady != null &&
+            latestReady.repository.canonicalFullName == repoFullName &&
+            latestReady.activeRelease.id == release.id
+        ) {
+            _apkExistsByAssetId.value = _apkExistsByAssetId.value + (asset.id to exists)
+        }
+        return exists
+    }
+
+    private fun syncDownloadedApksForRelease(
+        repoFullName: String,
+        release: ClassifiedRelease,
+    ) {
+        syncApksJob?.cancel()
+        syncApksJob = viewModelScope.launch {
+            val existenceMap = downloadController.checkReleaseApksExist(repoFullName, release)
+            val latestReady = _analysisState.value as? AnalysisState.Ready
+            if (latestReady != null &&
+                latestReady.repository.canonicalFullName == repoFullName &&
+                latestReady.activeRelease.id == release.id
+            ) {
+                _apkExistsByAssetId.value = existenceMap
+            }
+        }
+    }
+
+    fun refreshDownloadedApkStates() {
+        val currentReady = _analysisState.value as? AnalysisState.Ready
+        syncApksJob?.cancel()
+        syncApksJob = viewModelScope.launch {
+            downloadController.refreshTrackedApkStates()
+            if (currentReady != null) {
+                val existenceMap = downloadController.checkReleaseApksExist(
+                    currentReady.repository.canonicalFullName,
+                    currentReady.activeRelease,
+                )
+                val latestReady = _analysisState.value as? AnalysisState.Ready
+                if (latestReady != null &&
+                    latestReady.repository.canonicalFullName == currentReady.repository.canonicalFullName &&
+                    latestReady.activeRelease.id == currentReady.activeRelease.id
+                ) {
+                    _apkExistsByAssetId.value = existenceMap
+                }
+            }
+        }
+    }
+
+    fun dismissFolderAccessPrompt() {
+        _folderBannerDismissed.value = true
+    }
+
+    fun onSafFolderPicked(treeUri: Uri) {
+        viewModelScope.launch {
+            val accepted = downloadController.onSafFolderAccessGranted(treeUri)
+            if (accepted) {
+                _folderBannerDismissed.value = false
+                refreshDownloadedApkStates()
+            } else {
+                _snackbarEvents.tryEmit("Please select the Downloads/ReleaseFetch folder.")
+            }
+        }
+    }
+
+    fun onApkSearchQueryChanged(query: String) {
+        _apkSearchQuery.value = query
+    }
+
+    fun onApkSortOrderSelected(order: ApkSortOrder) {
+        _apkSortOrder.value = order
+    }
+
+    fun refreshApkLibrary() {
+        libraryScanJob?.cancel()
+        libraryScanJob = viewModelScope.launch {
+            _isScanningLibrary.value = true
+            try {
+                downloadController.scanApkLibrary()
+                val currentReady = _analysisState.value as? AnalysisState.Ready
+                if (currentReady != null) {
+                    val existenceMap = downloadController.checkReleaseApksExist(
+                        currentReady.repository.canonicalFullName,
+                        currentReady.activeRelease,
+                    )
+                    val latestReady = _analysisState.value as? AnalysisState.Ready
+                    if (latestReady != null &&
+                        latestReady.repository.canonicalFullName == currentReady.repository.canonicalFullName &&
+                        latestReady.activeRelease.id == currentReady.activeRelease.id
+                    ) {
+                        _apkExistsByAssetId.value = existenceMap
+                    }
+                }
+            } finally {
+                _isScanningLibrary.value = false
+            }
+        }
+    }
+
+    fun prepareScannedApkInstall(
+        apk: ScannedApkFile,
+        activityContext: Context? = null,
+    ): ApkInstallPreparation {
+        return downloadController.prepareApkInstallForUri(apk.uriString, activityContext)
+    }
+
+    fun prepareApkInstallForUri(
+        uriString: String,
+        activityContext: Context? = null,
+    ): ApkInstallPreparation {
+        return downloadController.prepareApkInstallForUri(uriString, activityContext)
+    }
+
+    fun createScannedApkShareIntent(
+        apk: ScannedApkFile,
+        activityContext: Context? = null,
+    ): Intent? {
+        return downloadController.createApkShareIntent(
+            uriString = apk.uriString,
+            displayName = apk.displayName,
+            activityContext = activityContext,
+        )
+    }
+
+    fun deleteScannedApks(
+        apks: List<ScannedApkFile>,
+        onRecoverablePermission: (IntentSender) -> Unit,
+    ) {
+        if (apks.isEmpty()) return
+        viewModelScope.launch {
+            _isScanningLibrary.value = true
+            try {
+                when (val result = downloadController.deleteApks(apks)) {
+                    is ApkDeleteResult.RecoverablePermissionRequired -> {
+                        onRecoverablePermission(result.intentSender)
+                    }
+
+                    is ApkDeleteResult.Completed -> {
+                        syncReadyReleaseExistence()
+                        val msg = when {
+                            result.deletedCount > 0 && result.failedCount == 0 ->
+                                "Deleted ${result.deletedCount} APK${if (result.deletedCount == 1) "" else "s"}."
+                            result.deletedCount > 0 ->
+                                "Deleted ${result.deletedCount} APK(s); ${result.failedCount} could not be removed."
+                            else ->
+                                "Could not delete selected APK${if (apks.size == 1) "" else "s"}. Grant folder access to manage external files."
+                        }
+                        _snackbarEvents.tryEmit(msg)
+                    }
+                }
+            } finally {
+                _isScanningLibrary.value = false
+            }
+        }
+    }
+
+    fun onRecoverableDeleteFinished(granted: Boolean) {
+        viewModelScope.launch {
+            _isScanningLibrary.value = true
+            try {
+                downloadController.scanApkLibrary()
+                syncReadyReleaseExistence()
+                _snackbarEvents.tryEmit(
+                    if (granted) "Selected APK(s) deleted." else "Deletion cancelled.",
+                )
+            } finally {
+                _isScanningLibrary.value = false
+            }
+        }
+    }
+
+    private suspend fun syncReadyReleaseExistence() {
+        val currentReady = _analysisState.value as? AnalysisState.Ready ?: return
+        val existenceMap = downloadController.checkReleaseApksExist(
+            currentReady.repository.canonicalFullName,
+            currentReady.activeRelease,
+        )
+        val latestReady = _analysisState.value as? AnalysisState.Ready
+        if (latestReady != null &&
+            latestReady.repository.canonicalFullName == currentReady.repository.canonicalFullName &&
+            latestReady.activeRelease.id == currentReady.activeRelease.id
+        ) {
+            _apkExistsByAssetId.value = existenceMap
+        }
     }
 
     fun revealMoreAssets() {
@@ -352,18 +772,29 @@ class ReleaseAnalyzerViewModel(
             if (latestState.repository.canonicalFullName != repo.canonicalFullName) return@launch
 
             result.onSuccess { pageResult ->
-                val existingIds = latestState.repository.rawReleases.mapTo(HashSet()) { it.id }
-                val newEntries = pageResult.releases.filter { it.id !in existingIds }
-                val updatedRepo = latestState.repository.copy(
-                    rawReleases = latestState.repository.rawReleases + newEntries,
-                    currentPage = nextPage,
-                    hasMoreReleases = pageResult.hasMoreReleases && newEntries.isNotEmpty(),
-                )
+                val updatedRepo = withContext(Dispatchers.Default) {
+                    val existingIds = latestState.repository.rawReleases.mapTo(HashSet(latestState.repository.rawReleases.size)) { it.id }
+                    val newEntries = pageResult.releases.filter { it.id !in existingIds }
+                    latestState.repository.copy(
+                        rawReleases = latestState.repository.rawReleases + newEntries,
+                        currentPage = nextPage,
+                        hasMoreReleases = pageResult.hasMoreReleases && newEntries.isNotEmpty(),
+                    )
+                }
                 (releaseRepository as? GitHubReleaseRepository)?.updateCachedRepository(updatedRepo)
-                _analysisState.value = latestState.copy(
+                val refreshedState = _analysisState.value as? AnalysisState.Ready ?: return@launch
+                if (refreshedState.repository.canonicalFullName != repo.canonicalFullName) return@launch
+                val previousCount = refreshedState.repository.rawReleases.size
+                _analysisState.value = refreshedState.copy(
                     repository = updatedRepo,
                     isLoadingMoreReleases = false,
                 )
+                if (updatedRepo.rawReleases.size == previousCount) {
+                    syncDownloadedApksForRelease(
+                        repoFullName = updatedRepo.canonicalFullName,
+                        release = refreshedState.activeRelease,
+                    )
+                }
             }.onFailure { error ->
                 requestedPages -= pageKey
                 _analysisState.value = latestState.copy(isLoadingMoreReleases = false)
@@ -429,7 +860,13 @@ class ReleaseAnalyzerViewModel(
     }
 
     fun downloadAsset(asset: ClassifiedAsset, repoFullName: String) {
-        val result = downloadController.startDownload(asset, repoFullName)
+        val activeRelease = (_analysisState.value as? AnalysisState.Ready)?.activeRelease
+        val result = downloadController.startDownload(
+            asset = asset,
+            repoFullName = repoFullName,
+            releaseId = activeRelease?.id ?: 0L,
+            releaseTag = activeRelease?.tagName.orEmpty(),
+        )
         result.onSuccess {
             _snackbarEvents.tryEmit("Downloading ${asset.name}…")
         }.onFailure { error ->
@@ -449,6 +886,20 @@ class ReleaseAnalyzerViewModel(
 
     fun dismissDownloadRecord(assetId: Long) {
         downloadController.dismissDownloadRecord(assetId)
+        if (_apkExistsByAssetId.value[assetId] == true) {
+            _apkExistsByAssetId.value = _apkExistsByAssetId.value + (assetId to false)
+        }
+    }
+
+    fun canRequestPackageInstalls(): Boolean {
+        return downloadController.canRequestPackageInstalls()
+    }
+
+    fun prepareApkInstall(
+        assetId: Long,
+        activityContext: Context? = null,
+    ): ApkInstallPreparation {
+        return downloadController.prepareApkInstall(assetId, activityContext)
     }
 
     class Factory(

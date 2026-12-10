@@ -84,9 +84,9 @@ fun LazyListScope.savedReposItems(
         ) { repo ->
             SavedRepoRow(
                 repo = repo,
-                onSelect = { onRepoSelected(repo.fullName) },
-                onTogglePin = { onTogglePin(repo.fullName, repo.isPinned) },
-                onRemove = { onRemoveRepo(repo.fullName) },
+                onSelectRepo = onRepoSelected,
+                onTogglePin = onTogglePin,
+                onRemoveRepo = onRemoveRepo,
             )
         }
     }
@@ -117,9 +117,9 @@ fun LazyListScope.savedReposItems(
         ) { repo ->
             SavedRepoRow(
                 repo = repo,
-                onSelect = { onRepoSelected(repo.fullName) },
-                onTogglePin = { onTogglePin(repo.fullName, repo.isPinned) },
-                onRemove = { onRemoveRepo(repo.fullName) },
+                onSelectRepo = onRepoSelected,
+                onTogglePin = onTogglePin,
+                onRemoveRepo = onRemoveRepo,
             )
         }
     }
@@ -193,11 +193,16 @@ private fun SectionLabelRow(
 @Composable
 private fun SavedRepoRow(
     repo: SavedRepoEntity,
-    onSelect: () -> Unit,
-    onTogglePin: () -> Unit,
-    onRemove: () -> Unit,
+    onSelectRepo: (String) -> Unit,
+    onTogglePin: (String, Boolean) -> Unit,
+    onRemoveRepo: (String) -> Unit,
 ) {
     val cardShape = MaterialTheme.shapes.medium
+    val onSelect = remember(repo.fullName, onSelectRepo) { { onSelectRepo(repo.fullName) } }
+    val onPin = remember(repo.fullName, repo.isPinned, onTogglePin) {
+        { onTogglePin(repo.fullName, repo.isPinned) }
+    }
+    val onRemove = remember(repo.fullName, onRemoveRepo) { { onRemoveRepo(repo.fullName) } }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -240,7 +245,7 @@ private fun SavedRepoRow(
             }
 
             IconButton(
-                onClick = onTogglePin,
+                onClick = onPin,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .testTag("pin_repo_${repo.fullName}"),

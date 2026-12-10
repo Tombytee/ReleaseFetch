@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -22,16 +23,20 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.LaptopMac
 import androidx.compose.material.icons.filled.PhoneIphone
 import androidx.compose.material.icons.filled.PushPin
@@ -44,10 +49,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -55,10 +58,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -69,10 +74,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tombytee.releasefetch.R
+import com.tombytee.releasefetch.data.download.ApkInstallHelper
+import com.tombytee.releasefetch.data.download.FolderPermissionKind
 import com.tombytee.releasefetch.domain.ClassifiedAsset
 import com.tombytee.releasefetch.domain.ClassifiedRelease
 import com.tombytee.releasefetch.domain.DownloadItemState
@@ -88,18 +96,108 @@ private val PillShape = RoundedCornerShape(6.dp)
 private val VerifiedBadgeShape = RoundedCornerShape(999.dp)
 private val AssetIconShape = RoundedCornerShape(10.dp)
 
+@Immutable
+sealed interface DashboardListRow {
+    val key: String
+    val contentType: String
+
+    @Immutable
+    data class PlatformHeader(
+        val platform: PlatformCategory,
+        val count: Int,
+        override val key: String,
+    ) : DashboardListRow {
+        override val contentType: String = "platform_section_header"
+    }
+
+    @Immutable
+    data class AssetItem(
+        val asset: ClassifiedAsset,
+        override val key: String,
+        override val contentType: String,
+    ) : DashboardListRow
+}
+
+fun buildDashboardRows(
+    release: ClassifiedRelease,
+    selectedPlatform: PlatformCategory,
+    visibleAssetLimit: Int,
+): List<DashboardListRow> {
+    if (release.assets.isEmpty() || visibleAssetLimit <= 0) return emptyList()
+    val rows = ArrayList<DashboardListRow>(visibleAssetLimit + release.groupedAssets.size)
+    if (selectedPlatform == PlatformCategory.ALL) {
+        var remaining = visibleAssetLimit
+        for ((platform, assetsInPlatform) in release.groupedAssets) {
+            if (remaining <= 0) break
+            val countToTake = assetsInPlatform.size.coerceAtMost(remaining)
+            if (countToTake <= 0) continue
+            remaining -= countToTake
+            rows += DashboardListRow.PlatformHeader(
+                platform = platform,
+                count = assetsInPlatform.size,
+                key = "section_${release.id}_${platform.name}",
+            )
+            for (i in 0 until countToTake) {
+                val asset = assetsInPlatform[i]
+                rows += DashboardListRow.AssetItem(
+                    asset = asset,
+                    key = "asset_${release.id}_${asset.id}",
+                    contentType = assetContentType(asset),
+                )
+            }
+        }
+    } else {
+        val filteredAssets = release.groupedAssets[selectedPlatform].orEmpty()
+        val countToTake = filteredAssets.size.coerceAtMost(visibleAssetLimit)
+        for (i in 0 until countToTake) {
+            val asset = filteredAssets[i]
+            rows += DashboardListRow.AssetItem(
+                asset = asset,
+                key = "asset_${release.id}_${asset.id}",
+                contentType = assetContentType(asset),
+            )
+        }
+    }
+    return rows
+}
+
+private fun assetContentType(asset: ClassifiedAsset): String {
+    val hasArch = asset.archLabel != null
+    val hasWarning = asset.platform == PlatformCategory.ANDROID &&
+        !asset.isCompatibleWithDevice &&
+        asset.compatibilityNote != null
+    val hasAab = !hasWarning && asset.compatibilityNote != null && asset.fileExtension == "aab"
+    return when {
+        asset.isRecommendedForDevice && hasArch -> "asset_rec_arch"
+        asset.isRecommendedForDevice -> "asset_rec"
+        hasWarning && hasArch -> "asset_warn_arch"
+        hasWarning -> "asset_warn"
+        hasAab -> "asset_aab"
+        hasArch -> "asset_plain_arch"
+        else -> "asset_plain"
+    }
+}
+
 fun LazyListScope.releaseDashboardItems(
     state: AnalysisState.Ready,
+    repoFullName: String,
     isPinned: Boolean,
+    dashboardRows: List<DashboardListRow>,
     downloadLookup: (Long) -> DownloadItemState?,
+    apkExistsLookup: (Long) -> Boolean? = { null },
+    folderPermissionPromptKind: FolderPermissionKind? = null,
+    onGrantFolderAccess: () -> Unit = {},
+    onDismissFolderAccess: () -> Unit = {},
     onSelectReleaseIndex: (Int) -> Unit,
     onSelectPlatform: (PlatformCategory) -> Unit,
     onToggleReleaseNotes: () -> Unit,
-    onTogglePin: () -> Unit,
-    onDownloadAsset: (ClassifiedAsset) -> Unit,
+    onTogglePin: (String, Boolean) -> Unit,
+    onDownloadAsset: (ClassifiedAsset, String) -> Unit,
     onOpenSystemDownloads: () -> Unit,
     onLoadMoreReleases: () -> Unit,
     onRevealMoreAssets: () -> Unit,
+    onCancelDownload: (Long) -> Unit,
+    onInstallApk: (Long) -> Unit = {},
 ) {
     val repository = state.repository
     val release = state.activeRelease
@@ -118,18 +216,32 @@ fun LazyListScope.releaseDashboardItems(
             showReleaseNotes = state.showReleaseNotes,
             onSelectReleaseIndex = onSelectReleaseIndex,
             onLoadMoreReleases = onLoadMoreReleases,
-            onTogglePin = onTogglePin,
+            onTogglePin = { onTogglePin(repoFullName, isPinned) },
             onToggleReleaseNotes = onToggleReleaseNotes,
         )
+    }
+
+    if (folderPermissionPromptKind != null) {
+        item(key = "folder_access_prompt", contentType = "folder_access_prompt") {
+            FolderAccessPermissionCard(
+                kind = folderPermissionPromptKind,
+                onGrantAccess = onGrantFolderAccess,
+                onDismiss = onDismissFolderAccess,
+            )
+        }
     }
 
     release.recommendedAsset?.let { recommended ->
         item(key = "recommended_${release.id}_${recommended.id}", contentType = "recommended_card") {
             RecommendedDeviceAssetCard(
                 asset = recommended,
+                repoFullName = repoFullName,
                 downloadLookup = downloadLookup,
-                onDownload = { onDownloadAsset(recommended) },
+                apkExistsLookup = apkExistsLookup,
+                onDownloadAsset = onDownloadAsset,
                 onOpenSystemDownloads = onOpenSystemDownloads,
+                onCancelDownload = onCancelDownload,
+                onInstallApk = onInstallApk,
             )
         }
     }
@@ -158,59 +270,31 @@ fun LazyListScope.releaseDashboardItems(
         )
     }
 
-    if (state.selectedPlatform == PlatformCategory.ALL) {
-        var remaining = state.visibleAssetLimit
-        for ((platform, assetsInPlatform) in release.groupedAssets) {
-            if (remaining <= 0) break
-            val slice = if (assetsInPlatform.size <= remaining) {
-                assetsInPlatform
-            } else {
-                assetsInPlatform.subList(0, remaining)
-            }
-            if (slice.isEmpty()) continue
-            remaining -= slice.size
-
-            item(
-                key = "section_${release.id}_${platform.name}",
-                contentType = "platform_section_header",
-            ) {
+    items(
+        items = dashboardRows,
+        key = { it.key },
+        contentType = { it.contentType },
+    ) { row ->
+        when (row) {
+            is DashboardListRow.PlatformHeader -> {
                 PlatformSectionHeader(
-                    platform = platform,
-                    count = assetsInPlatform.size,
+                    platform = row.platform,
+                    count = row.count,
                 )
             }
 
-            items(
-                items = slice,
-                key = { asset -> "asset_${release.id}_${asset.id}" },
-                contentType = { "asset_download_card" },
-            ) { asset ->
+            is DashboardListRow.AssetItem -> {
                 AssetDownloadCard(
-                    asset = asset,
+                    asset = row.asset,
+                    repoFullName = repoFullName,
                     downloadLookup = downloadLookup,
-                    onDownload = { onDownloadAsset(asset) },
+                    apkExistsLookup = apkExistsLookup,
+                    onDownloadAsset = onDownloadAsset,
                     onOpenSystemDownloads = onOpenSystemDownloads,
+                    onCancelDownload = onCancelDownload,
+                    onInstallApk = onInstallApk,
                 )
             }
-        }
-    } else {
-        val filteredAssets = release.groupedAssets[state.selectedPlatform].orEmpty()
-        val slice = if (filteredAssets.size <= state.visibleAssetLimit) {
-            filteredAssets
-        } else {
-            filteredAssets.subList(0, state.visibleAssetLimit)
-        }
-        items(
-            items = slice,
-            key = { asset -> "asset_${release.id}_${asset.id}" },
-            contentType = { "asset_download_card" },
-        ) { asset ->
-            AssetDownloadCard(
-                asset = asset,
-                downloadLookup = downloadLookup,
-                onDownload = { onDownloadAsset(asset) },
-                onOpenSystemDownloads = onOpenSystemDownloads,
-            )
         }
     }
 
@@ -227,6 +311,77 @@ fun LazyListScope.releaseDashboardItems(
                     .testTag("load_more_assets_button"),
             ) {
                 Text("Show more assets")
+            }
+        }
+    }
+}
+
+@Composable
+private fun FolderAccessPermissionCard(
+    kind: FolderPermissionKind,
+    onGrantAccess: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val cardShape = MaterialTheme.shapes.large
+    val bodyRes = when (kind) {
+        FolderPermissionKind.SCOPED_SAF_FOLDER -> R.string.folder_access_prompt_scoped_body
+        FolderPermissionKind.LEGACY_STORAGE -> R.string.folder_access_prompt_legacy_body
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colorScheme.secondaryContainer.copy(alpha = 0.65f), cardShape)
+            .border(1.dp, colorScheme.outlineVariant, cardShape)
+            .padding(16.dp)
+            .testTag("folder_access_prompt_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.FolderOpen,
+                contentDescription = null,
+                tint = colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = stringResource(R.string.folder_access_prompt_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = colorScheme.onSecondaryContainer,
+            )
+        }
+
+        Text(
+            text = stringResource(bodyRes),
+            style = MaterialTheme.typography.bodySmall,
+            color = colorScheme.onSecondaryContainer,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("dismiss_folder_access_button"),
+            ) {
+                Text(stringResource(R.string.folder_access_dismiss_action))
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = onGrantAccess,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("grant_folder_access_button"),
+            ) {
+                Text(stringResource(R.string.folder_access_grant_action))
             }
         }
     }
@@ -372,15 +527,17 @@ private fun RepoReleaseHeaderCard(
         }
 
         if (showReleaseNotes && currentRelease.releaseNotes.isNotBlank()) {
-            Text(
-                text = currentRelease.releaseNotes,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small)
                     .padding(12.dp),
-            )
+            ) {
+                MarkdownText(
+                    markdown = currentRelease.releaseNotes,
+                    isCompact = true,
+                )
+            }
         }
     }
 
@@ -413,19 +570,33 @@ private fun VersionPickerSheet(
 ) {
     val sheetListState = rememberLazyListState()
     val semanticColors = LocalReleaseColors.current
+    val hasMoreState = rememberUpdatedState(hasMoreReleases)
+    val isLoadingMoreState = rememberUpdatedState(isLoadingMoreReleases)
+    val loadedVersionCountState = rememberUpdatedState(versionSummaries.size)
+    val onLoadMoreState = rememberUpdatedState(onLoadMoreReleases)
 
-    // Trigger next page automatically when user scrolls near the end of loaded releases
-    LaunchedEffect(sheetListState, versionSummaries.size, hasMoreReleases, isLoadingMoreReleases) {
-        if (!hasMoreReleases || isLoadingMoreReleases) return@LaunchedEffect
+    // Keep single observer coroutine active across 5-release page increments;
+    // wait until LazyColumn layout catches up to loadedVersionCount so pages never cascade.
+    LaunchedEffect(sheetListState) {
         snapshotFlow {
-            val info = sheetListState.layoutInfo
-            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-            lastVisible >= (info.totalItemsCount - 3).coerceAtLeast(0)
+            val expectedCount = loadedVersionCountState.value + 1
+            if (!hasMoreState.value || isLoadingMoreState.value) {
+                false
+            } else {
+                val info = sheetListState.layoutInfo
+                val total = info.totalItemsCount
+                if (total < expectedCount) {
+                    false
+                } else {
+                    val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                    total > 0 && lastVisible >= (total - 2).coerceAtLeast(0)
+                }
+            }
         }
             .distinctUntilChanged()
-            .collect { nearEnd ->
-                if (nearEnd) {
-                    onLoadMoreReleases()
+            .collect { shouldLoadMore ->
+                if (shouldLoadMore) {
+                    onLoadMoreState.value.invoke()
                 }
             }
     }
@@ -544,9 +715,13 @@ private fun VersionPickerSheet(
 @Composable
 private fun RecommendedDeviceAssetCard(
     asset: ClassifiedAsset,
+    repoFullName: String,
     downloadLookup: (Long) -> DownloadItemState?,
-    onDownload: () -> Unit,
+    apkExistsLookup: (Long) -> Boolean?,
+    onDownloadAsset: (ClassifiedAsset, String) -> Unit,
     onOpenSystemDownloads: () -> Unit,
+    onCancelDownload: (Long) -> Unit,
+    onInstallApk: (Long) -> Unit,
 ) {
     val semanticColors = LocalReleaseColors.current
     val cardShape = MaterialTheme.shapes.large
@@ -557,6 +732,9 @@ private fun RecommendedDeviceAssetCard(
                 semanticColors.heroGradientEnd,
             ),
         )
+    }
+    val onDownload = remember(asset, repoFullName, onDownloadAsset) {
+        { onDownloadAsset(asset, repoFullName) }
     }
 
     Column(
@@ -619,11 +797,15 @@ private fun RecommendedDeviceAssetCard(
 
         AssetDownloadFooter(
             assetId = asset.id,
+            isApkAsset = ApkInstallHelper.isApkFileName(asset.name),
             metaLabel = asset.recommendedMetaLabel,
             isPrimarySpotlight = true,
             downloadLookup = downloadLookup,
+            apkExistsLookup = apkExistsLookup,
             onDownload = onDownload,
             onOpenSystemDownloads = onOpenSystemDownloads,
+            onCancelDownload = onCancelDownload,
+            onInstallApk = onInstallApk,
         )
     }
 }
@@ -701,23 +883,34 @@ private fun PlatformSectionHeader(
 @Composable
 private fun AssetDownloadCard(
     asset: ClassifiedAsset,
+    repoFullName: String,
     downloadLookup: (Long) -> DownloadItemState?,
-    onDownload: () -> Unit,
+    apkExistsLookup: (Long) -> Boolean?,
+    onDownloadAsset: (ClassifiedAsset, String) -> Unit,
     onOpenSystemDownloads: () -> Unit,
+    onCancelDownload: (Long) -> Unit,
+    onInstallApk: (Long) -> Unit,
 ) {
     val semanticColors = LocalReleaseColors.current
+    val colorScheme = MaterialTheme.colorScheme
     val accent = platformAccentColor(asset.platform)
     val cardShape = MaterialTheme.shapes.medium
-    val borderColor = if (asset.isRecommendedForDevice) {
-        semanticColors.recommendedAccent.copy(alpha = 0.7f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant
+    val borderColor = remember(asset.isRecommendedForDevice, semanticColors, colorScheme) {
+        if (asset.isRecommendedForDevice) {
+            semanticColors.recommendedAccent.copy(alpha = 0.7f)
+        } else {
+            colorScheme.outlineVariant
+        }
+    }
+    val iconBgColor = remember(accent) { accent.copy(alpha = 0.14f) }
+    val onDownload = remember(asset, repoFullName, onDownloadAsset) {
+        { onDownloadAsset(asset, repoFullName) }
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, cardShape)
+            .background(colorScheme.surface, cardShape)
             .border(1.dp, borderColor, cardShape)
             .padding(14.dp)
             .testTag("asset_card_${asset.name}"),
@@ -730,7 +923,7 @@ private fun AssetDownloadCard(
         ) {
             Box(
                 modifier = Modifier
-                    .background(accent.copy(alpha = 0.14f), AssetIconShape)
+                    .background(iconBgColor, AssetIconShape)
                     .padding(8.dp),
             ) {
                 Icon(
@@ -748,7 +941,7 @@ private fun AssetDownloadCard(
                 Text(
                     text = asset.name,
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = colorScheme.onSurface,
                 )
 
                 Row(
@@ -757,15 +950,15 @@ private fun AssetDownloadCard(
                 ) {
                     TagPill(
                         text = asset.extensionBadgeLabel,
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        containerColor = colorScheme.surfaceVariant,
+                        contentColor = colorScheme.onSurfaceVariant,
                     )
 
                     asset.archLabel?.let { arch ->
                         TagPill(
                             text = arch,
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            containerColor = colorScheme.secondaryContainer,
+                            contentColor = colorScheme.onSecondaryContainer,
                         )
                     }
 
@@ -800,7 +993,7 @@ private fun AssetDownloadCard(
                     Text(
                         text = asset.compatibilityNote,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -808,11 +1001,15 @@ private fun AssetDownloadCard(
 
         AssetDownloadFooter(
             assetId = asset.id,
+            isApkAsset = ApkInstallHelper.isApkFileName(asset.name),
             metaLabel = asset.metaLabel,
             isPrimarySpotlight = false,
             downloadLookup = downloadLookup,
+            apkExistsLookup = apkExistsLookup,
             onDownload = onDownload,
             onOpenSystemDownloads = onOpenSystemDownloads,
+            onCancelDownload = onCancelDownload,
+            onInstallApk = onInstallApk,
         )
     }
 }
@@ -824,13 +1021,18 @@ private fun AssetDownloadCard(
 @Composable
 private fun AssetDownloadFooter(
     assetId: Long,
+    isApkAsset: Boolean,
     metaLabel: String,
     isPrimarySpotlight: Boolean,
     downloadLookup: (Long) -> DownloadItemState?,
+    apkExistsLookup: (Long) -> Boolean?,
     onDownload: () -> Unit,
     onOpenSystemDownloads: () -> Unit,
+    onCancelDownload: (Long) -> Unit,
+    onInstallApk: (Long) -> Unit,
 ) {
     val downloadState = downloadLookup(assetId)
+    val apkExists = apkExistsLookup(assetId)
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -846,10 +1048,15 @@ private fun AssetDownloadFooter(
             )
 
             AssetDownloadActionButton(
+                assetId = assetId,
+                isApkAsset = isApkAsset,
                 downloadState = downloadState,
+                apkExists = apkExists,
                 isPrimarySpotlight = isPrimarySpotlight,
                 onDownload = onDownload,
                 onOpenSystemDownloads = onOpenSystemDownloads,
+                onCancelDownload = onCancelDownload,
+                onInstallApk = onInstallApk,
             )
         }
 
@@ -859,91 +1066,176 @@ private fun AssetDownloadFooter(
 
 @Composable
 private fun AssetDownloadActionButton(
+    assetId: Long,
+    isApkAsset: Boolean,
     downloadState: DownloadItemState?,
+    apkExists: Boolean?,
     isPrimarySpotlight: Boolean,
     onDownload: () -> Unit,
     onOpenSystemDownloads: () -> Unit,
+    onCancelDownload: (Long) -> Unit,
+    onInstallApk: (Long) -> Unit,
 ) {
     val semanticColors = LocalReleaseColors.current
-    when (downloadState?.status) {
-        DownloadStatus.QUEUED, DownloadStatus.RUNNING, DownloadStatus.PAUSED -> {
-            FilledTonalButton(
-                onClick = onOpenSystemDownloads,
-                modifier = Modifier.minimumInteractiveComponentSize(),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            ) {
-                val progressText = when {
-                    downloadState.status == DownloadStatus.QUEUED -> "Queued"
-                    downloadState.isIndeterminate -> "…"
-                    else -> "${downloadState.progressPercent}%"
-                }
-                Text(progressText, fontFamily = MonoFontFamily)
-            }
+    val colorScheme = MaterialTheme.colorScheme
+    val status = downloadState?.status
+    if (status == DownloadStatus.QUEUED ||
+        status == DownloadStatus.RUNNING ||
+        status == DownloadStatus.PAUSED
+    ) {
+        val progressText = when {
+            status == DownloadStatus.QUEUED -> "Queued"
+            downloadState.isIndeterminate -> "…"
+            else -> "${downloadState.progressPercent}%"
         }
-
-        DownloadStatus.SUCCESSFUL -> {
-            FilledTonalButton(
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            LightweightTonalPillButton(
                 onClick = onOpenSystemDownloads,
-                modifier = Modifier.minimumInteractiveComponentSize(),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = semanticColors.recommendedContainer,
-                    contentColor = semanticColors.onRecommendedContainer,
-                ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                containerColor = colorScheme.secondaryContainer,
+            ) {
+                DownloadProgressRing(
+                    item = downloadState,
+                    size = 18.dp,
+                    strokeWidth = 2.2.dp,
+                    showCenterLabel = false,
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = progressText,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontFamily = MonoFontFamily,
+                    color = colorScheme.onSecondaryContainer,
+                )
+            }
+            IconButton(
+                onClick = { onCancelDownload(assetId) },
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("cancel_download_$assetId"),
             ) {
                 Icon(
-                    imageVector = Icons.Filled.CheckCircle,
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.download_action_cancel),
+                    tint = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        return
+    }
+
+    val isApkAvailable = isApkAsset && (apkExists ?: (status == DownloadStatus.SUCCESSFUL))
+    if (isApkAvailable) {
+        LightweightTonalPillButton(
+            onClick = { onInstallApk(assetId) },
+            containerColor = semanticColors.recommendedContainer,
+            modifier = Modifier.testTag("install_apk_$assetId"),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.InstallMobile,
+                contentDescription = null,
+                tint = semanticColors.onRecommendedContainer,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.action_install),
+                style = MaterialTheme.typography.labelLarge,
+                color = semanticColors.onRecommendedContainer,
+            )
+        }
+    } else if (!isApkAsset && status == DownloadStatus.SUCCESSFUL) {
+        LightweightTonalPillButton(
+            onClick = onOpenSystemDownloads,
+            containerColor = semanticColors.recommendedContainer,
+            modifier = Modifier.testTag("open_download_$assetId"),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.CheckCircle,
+                contentDescription = null,
+                tint = semanticColors.onRecommendedContainer,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.action_open),
+                style = MaterialTheme.typography.labelLarge,
+                color = semanticColors.onRecommendedContainer,
+            )
+        }
+    } else {
+        val label = if (status == DownloadStatus.FAILED) {
+            stringResource(R.string.action_retry)
+        } else {
+            stringResource(R.string.action_download)
+        }
+        if (isPrimarySpotlight) {
+            Button(
+                onClick = onDownload,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("download_recommended_button"),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = semanticColors.recommendedAccent,
+                    contentColor = Color.White,
+                ),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Download,
                     contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(label, fontWeight = FontWeight.SemiBold)
+            }
+        } else {
+            LightweightTonalPillButton(
+                onClick = onDownload,
+                containerColor = colorScheme.secondaryContainer,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Download,
+                    contentDescription = null,
+                    tint = colorScheme.onSecondaryContainer,
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Open")
-            }
-        }
-
-        DownloadStatus.FAILED, DownloadStatus.IDLE, null -> {
-            val label = if (downloadState?.status == DownloadStatus.FAILED) {
-                stringResource(R.string.action_retry)
-            } else {
-                stringResource(R.string.action_download)
-            }
-            if (isPrimarySpotlight) {
-                Button(
-                    onClick = onDownload,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("download_recommended_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = semanticColors.recommendedAccent,
-                        contentColor = Color.White,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Download,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(label, fontWeight = FontWeight.SemiBold)
-                }
-            } else {
-                FilledTonalButton(
-                    onClick = onDownload,
-                    modifier = Modifier.minimumInteractiveComponentSize(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Download,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(label)
-                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colorScheme.onSecondaryContainer,
+                )
             }
         }
     }
+}
+
+@Composable
+private fun LightweightTonalPillButton(
+    onClick: () -> Unit,
+    containerColor: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    Row(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .defaultMinSize(minHeight = 40.dp)
+            .clip(CircleShape)
+            .background(containerColor)
+            .clickable(
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        content = content,
+    )
 }
 
 @Composable
@@ -953,22 +1245,10 @@ private fun DownloadProgressBarIfRunning(downloadState: DownloadItemState?) {
         downloadState.status == DownloadStatus.RUNNING ||
         downloadState.status == DownloadStatus.PAUSED
     ) {
-        if (!downloadState.isIndeterminate && downloadState.progressPercent > 0) {
-            LinearProgressIndicator(
-                progress = { downloadState.progressPercent / 100f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(VerifiedBadgeShape),
-            )
-        } else {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(VerifiedBadgeShape),
-            )
-        }
+        SmoothDownloadProgressBar(
+            item = downloadState,
+            height = 6.dp,
+        )
     }
 }
 

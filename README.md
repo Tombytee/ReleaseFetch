@@ -1,278 +1,121 @@
- <div align="center">
+# ReleaseFetch
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:4527A0,50:6750A4,100:9575CD&height=230&section=header&text=ReleaseFetch&fontSize=66&fontColor=FFFFFF&fontAlignY=38&desc=GITHUB%20RELEASES%20%2F%20SMART%20DOWNLOADS%20%2F%20ANDROID&descAlignY=60&descSize=15&animation=fadeIn" width="100%" alt="ReleaseFetch"/>
+**Smart GitHub release discovery, device-compatible APK matching, and an integrated Download Manager & APK Library for Android.**
 
-### Find your release. Match your device. Get it done.
+ReleaseFetch takes the guesswork out of downloading Android apps and release binaries from GitHub. Paste any public repository link, inspect its releases and assets without navigating web pages, identify the APK built for your device's CPU architecture, and manage every download directly inside the app.
 
-**A smarter GitHub release discovery and download experience, built for Android.**
-
-Explore public repositories, discover release assets, identify architecture-compatible packages, and download files — all through one thoughtfully designed application.
-
-<br/>
-
-<a href="https://github.com/Tombytee/ReleaseFetch-Update/releases/latest">
-<img src="https://img.shields.io/badge/↓%20DOWNLOAD%20FOR%20ANDROID-7655D9?style=for-the-badge&logo=android&logoColor=white"/>
-</a>
-&nbsp;
-<a href="https://github.com/Tombytee/ReleaseFetch-Update">
-<img src="https://img.shields.io/badge/VIEW%20ON%20GITHUB-242331?style=for-the-badge&logo=github&logoColor=white"/>
-</a>
-
-<br/><br/>
-
-![Version](https://img.shields.io/badge/VERSION-1.0-7655D9?style=flat-square)
-![Platform](https://img.shields.io/badge/PLATFORM-ANDROID-3DDC84?style=flat-square&logo=android&logoColor=white)
-![Design](https://img.shields.io/badge/DESIGN-MATERIAL%203-8B70E8?style=flat-square)
-![Status](https://img.shields.io/badge/STATUS-STABLE-00BFA5?style=flat-square)
-
-<br/>
-
-<sub>DISCOVER &nbsp; / &nbsp; MATCH &nbsp; / &nbsp; DOWNLOAD</sub>
-
-</div>
+- **Latest Release:** [ReleaseFetch Releases](https://github.com/Tombytee/ReleaseFetch/releases/latest)
+- **Direct APK Download:** [`app-release.apk`](https://github.com/Tombytee/ReleaseFetch/releases/latest/download/app-release.apk)
+- **Source & Issues:** [GitHub Repository](https://github.com/Tombytee/ReleaseFetch) · [Report an Issue](https://github.com/Tombytee/ReleaseFetch/issues)
 
 ---
 
-## The Experience
+## Key Features
 
-### GitHub has the releases. ReleaseFetch finds your way through them.
+### 1. GitHub Release Analyzer
+- **Flexible Repository Input:** Paste a full GitHub repository URL (`https://github.com/owner/repo`), `owner/repo` shorthand, or SSH-style path.
+- **Release Browser & Pagination:** Switch between release tags, read release notes, and load older release pages on demand.
+- **Categorized Assets:** Automatically separates source archives from build artifacts and groups downloads by platform (`Android`, `Windows`, `macOS`, `Linux`, `iOS`, and `Other`).
+- **Offline-Friendly History & Cache:** Pin favorite repositories, revisit recent analyses, and browse previously cached release pages backed by Room.
 
-Downloading Android applications from GitHub can involve more work than it should.
-
-Different versions, multiple release assets, unfamiliar architecture labels and endless filenames turn a simple download into a guessing game.
-
-ReleaseFetch is built to make that experience more straightforward.
-
-Paste a public GitHub repository URL, explore its releases, and let intelligent architecture matching help you identify the appropriate assets for your device.
-
-**Less manual searching. More clarity.**
-
-## Designed Around What Matters
-
-<div align="center">
-
-### A focused toolkit for GitHub release downloads.
-
-</div>
-
-<table>
-<tr>
-<td width="50%" valign="top">
-
-**01 / REPOSITORY DISCOVERY**
-
-### Connect to GitHub
-
-Paste a public repository URL and retrieve its available releases without manually navigating GitHub's web interface.
-
-</td>
-<td width="50%" valign="top">
-
-**02 / INTELLIGENT MATCHING**
-
-### Find compatible assets
-
-Automatically detect your device architecture and highlight matching release assets.
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-**03 / DOWNLOAD EXPERIENCE**
-
-### Download in one place
-
-Download selected release files directly within the application, keeping the workflow convenient and organized.
-
-</td>
-<td width="50%" valign="top">
-
-**04 / VERSION MANAGEMENT**
-
-### Stay up to date
-
-An integrated update checker helps you discover newer versions of ReleaseFetch.
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-**05 / RELEASE EXPLORATION**
-
-### Browse with clarity
-
-Explore release versions and associated downloadable assets in a structured interface.
-
-</td>
-<td width="50%" valign="top">
-
-**06 / MODERN INTERFACE**
-
-### Built for Android
-
-A clean and adaptive Material 3 interface designed around a comfortable mobile experience.
-
-</td>
-</tr>
-</table>
-
-## The Architecture Advantage
-
-### Stop guessing which APK your device needs.
-
-Android release assets can be built for different CPU architectures. Downloading an incompatible package can lead to installation or compatibility problems.
-
-ReleaseFetch helps simplify the selection process by detecting your device architecture and highlighting matching assets.
+### 2. Smart Device Architecture Matching
+ReleaseFetch inspects your device profile (`Build.SUPPORTED_ABIS`, Android version, and SDK level) and scores Android APK assets accordingly:
 
 | Architecture | Description |
 |:---|:---|
 | `arm64-v8a` | 64-bit ARM devices |
 | `armeabi-v7a` | 32-bit ARM devices |
-| `x86_64` | 64-bit x86 devices |
+| `x86_64` | 64-bit x86 / emulator devices |
+| `universal` | Multi-architecture / ABI-independent APKs |
 
-<blockquote>
+Compatible builds are highlighted and recommended at the top of the release view so you install the right APK the first time.
 
-**The idea is simple:** Instead of making users figure out every architecture label themselves, ReleaseFetch does the matching work and makes suitable options easier to identify.
+### 3. Advanced Download Manager & APK Library
+Accessible directly from the top bar, the built-in Download Manager turns `Downloads/ReleaseFetch/` into a live, organized APK library:
+- **Live Active Downloads:** Real-time percentage, transfer speed (`B/s`, `KB/s`, `MB/s`), downloaded vs. total file size, Material 3 circular progress rings, fluid indeterminate/determinate progress bars, and working download cancellation.
+- **Separate Status Sections:** Keeps active transfers (`Queued`, `Running`, `Paused`), failed downloads, and non-APK completed downloads cleanly organized.
+- **Automatic APK Library Sync:** Completed APK downloads appear automatically in the library without manual refreshing, alongside APKs copied manually into `Downloads/ReleaseFetch/`. Externally deleted files are pruned automatically on refresh/resume.
+- **Search, Sort & Bulk Management:** Filter APKs by filename, sort by **Newest**, **Oldest**, **Name**, or **File size**, and delete individual APKs or multi-select for bulk deletion with confirmation.
+- **Storage Overview:** Displays the total number of available APKs and combined storage occupied in `Downloads/ReleaseFetch/`.
+- **Quick Actions:** One-tap **Install**, **Share**, **Delete**, manual **Rescan**, and **Open Downloads** folder shortcut.
 
-</blockquote>
-
-## A Simpler Workflow
-
-### From repository URL to downloadable asset.
-
-```mermaid
-flowchart TD
-    A(["Paste GitHub Repository URL"]) --> B["Fetch Repository Releases"]
-    B --> C["Explore Available Versions"]
-    C --> D["Detect Device Architecture"]
-    D --> E{"Compatible Assets Found?"}
-    E -->|Yes| F["Highlight Matching Assets"]
-    E -->|No| G["Browse Available Assets"]
-    F --> H["Select Release Asset"]
-    G --> H
-    H --> I(["Download File"])
-    
-    classDef primary fill:#6750A4,color:#fff,stroke:#6750A4
-    classDef process fill:#25213A,color:#fff,stroke:#6750A4
-    class A,I primary
-    class B,C,D,E,F,G,H process
-```
-
-One application. A more organized download process.
-
-## Getting Started
-
-### Your next download is just a few steps away.
-
-<details>
-<summary><b>01 — Download the application</b></summary>
-
-Visit the official [ReleaseFetch Releases](https://github.com/Tombytee/ReleaseFetch-Update/releases/latest) page.
-
-Download the latest APK from the release's **Assets** section.
-
-</details>
-
-<details>
-<summary><b>02 — Install on Android</b></summary>
-
-Open the downloaded APK and follow the Android installation instructions.
-
-You may need to enable permission to install unknown apps for your selected browser or file manager.
-
-</details>
-
-<details>
-<summary><b>03 — Discover your first release</b></summary>
-
-Launch ReleaseFetch, paste a public GitHub repository URL and explore its available releases.
-
-Select an appropriate asset and start downloading.
-
-</details>
-
-<div align="center">
-
-<a href="https://github.com/Tombytee/ReleaseFetch-Update/releases/latest">
-<img src="https://img.shields.io/badge/GET%20THE%20LATEST%20RELEASE-6750A4?style=for-the-badge&logo=android&logoColor=white" alt="Get the latest release"/>
-</a>
-
-</div>
-
-## Project Specifications
-
-| Property | Information |
-|:---|:---|
-| Application | ReleaseFetch |
-| Current Version | 1.5 |
-| Target Platform | Android |
-| Design System | Material Design 3 |
-| Release Provider | GitHub Releases API |
-| Distribution Format | APK |
-
-## Built in the Open
-
-### Contributions are always welcome.
-
-ReleaseFetch is an open-source project, and community contributions can help improve its functionality, reliability and overall experience.
-
-Whether you're fixing an issue, suggesting an improvement or contributing code, you're welcome to participate.
-
-**Contribution workflow**
-
-1. Fork the repository.
-2. Create a feature branch:
-   ```bash
-   git checkout -b feature/YourFeature
-   ```
-3. Commit your changes:
-   ```bash
-   git commit -m "Add: YourFeature"
-   ```
-4. Push your branch:
-   ```bash
-   git push origin feature/YourFeature
-   ```
-5. Open a Pull Request with a clear explanation of your contribution.
-
-### Have something to report?
-
-| Feedback | Where to go |
-|:---|:---|
-| 🐛 Bug Report | [Open an Issue](https://github.com/Tombytee/ReleaseFetch-Update/issues/new) |
-| 💡 Feature Suggestion | [Suggest an Improvement](https://github.com/Tombytee/ReleaseFetch-Update/issues/new) |
-| ⭐ Project Support | [Star on GitHub](https://github.com/Tombytee/ReleaseFetch-Update) |
+### 4. Appearance, Settings & In-App Updates
+- **Theme Mode Selector:** Choose **Auto** (follows system Light/Dark mode), **Light**, or **Dark** inside **Settings → Appearance**, with Material You dynamic color support on Android 12+.
+- **In-App Update Checker:** Automatically checks for newer versions on launch and supports manual checks in **Settings → System & Updates**, handling both optional and mandatory updates with download progress and unknown-sources permission guidance.
 
 ---
 
-<div align="center">
+## Workflow Overview
 
-<img src="https://capsule-render.vercel.app/api?type=rect&color=0:7555C9,100:292044&height=2&section=footer" width="100%" alt=""/>
+```mermaid
+flowchart TD
+    A(["Paste GitHub Repo URL or owner/repo"]) --> B["Fetch Releases via GitHub API"]
+    B --> C["Detect Device CPU ABI & Android SDK"]
+    C --> D["Score & Highlight Compatible APKs"]
+    D --> E["Start Foreground Service Download"]
+    E --> F["Save to Downloads/ReleaseFetch/"]
+    F --> G(["Manage, Share, or Install from APK Library"])
+```
 
-<br/>
+---
 
-### Thoughtfully built. Open-source at heart.
+## Download & Installation
 
-# ReleaseFetch
+1. Open the [Latest Release](https://github.com/Tombytee/ReleaseFetch/releases/latest) page on GitHub (or download [`app-release.apk`](https://github.com/Tombytee/ReleaseFetch/releases/latest/download/app-release.apk) directly).
+2. Tap the downloaded APK on your Android device to launch the system package installer.
+3. If prompted by Android, enable **Allow from this source** for your browser or file manager (and for ReleaseFetch when installing downloaded APKs from inside the app).
+4. Open ReleaseFetch, paste a public repository such as `owner/repo`, and tap **Analyze**.
 
-**Designed & Developed by Subham Kumar Prusty**
+---
 
-<sub>Making GitHub release downloads simpler, one asset at a time.</sub>
+## Download Folder & Storage Behavior
 
-<br/><br/>
+- **Location:** All downloads are saved inside `Downloads/ReleaseFetch/`.
+- **Source of Truth:** The APK Library scans `Downloads/ReleaseFetch/` directly rather than relying on a stale database cache.
+- **Android 10+ (Scoped Storage):** ReleaseFetch queries `MediaStore.Downloads` for its own downloads and offers an optional **Link Downloads/ReleaseFetch** Storage Access Framework (SAF) folder grant to list, share, and delete APKs placed into the folder externally.
+- **Android 7.0 – 9 (API 24–28):** Uses standard runtime storage permission to read and manage files inside `Downloads/ReleaseFetch/`.
 
-<a href="https://github.com/Tombytee/ReleaseFetch-Update">SOURCE CODE</a>
-&nbsp; · &nbsp;
-<a href="https://github.com/Tombytee/ReleaseFetch-Update/releases">ALL RELEASES</a>
-&nbsp; · &nbsp;
-<a href="https://github.com/Tombytee/ReleaseFetch-Update/issues">SUPPORT</a>
+---
 
-<br/><br/>
+## Technical Overview
 
-**Enjoying the experience? Leave a ⭐ on GitHub.**
+| Component | Details |
+|:---|:---|
+| Current Version | `1.7` (`versionCode` `7`) |
+| Package ID | `com.tombytee.releasefetch` |
+| Minimum SDK | Android 7.0 (API 24) |
+| Target / Compile SDK | Android 16 (API 36) |
+| Language & UI | Kotlin 2.2.10, Jetpack Compose, Material Design 3 |
+| Concurrency & State | MVVM, StateFlow, Kotlin Coroutines |
+| Networking & JSON | Retrofit 2.12.0, OkHttp 4.10.0, Moshi 1.15.2 (KSP codegen) |
+| Local Persistence | Room 2.7.0 (repo history & release cache), DataStore Preferences 1.1.7 |
+| Image Loading | Coil 2.7.0 |
+| Downloads & Install | Foreground Service (`dataSync`), MediaStore, FileProvider |
+| Release Build | R8 Full Mode (`isMinifyEnabled = true`, `isShrinkResources = true`, DEX startup optimization) |
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:17152B,50:392D70,100:7555C9&height=110&section=footer" width="100%" alt=""/>
+### Building Locally
 
-</div>
+```bash
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest
+```
+
+> Release builds (`./gradlew :app:assembleRelease`) require signing keystore environment variables (`KEYSTORE_PATH` or `my-upload-key.jks`, `STORE_PASSWORD`, and `KEY_PASSWORD`) configured in your environment.
+
+---
+
+## Contributing & Feedback
+
+Contributions, bug reports, and feature ideas are welcome:
+
+1. Fork [Tombytee/ReleaseFetch](https://github.com/Tombytee/ReleaseFetch).
+2. Create a feature branch (`git checkout -b feature/your-feature`).
+3. Commit your changes and open a Pull Request.
+
+Found a bug or have a suggestion? Open an issue on [GitHub Issues](https://github.com/Tombytee/ReleaseFetch/issues).
+
+---
+
+## Credits
+
+Designed and developed by **Subham Kumar Prusty** ([@Tombytee](https://github.com/Tombytee)).

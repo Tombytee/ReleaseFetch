@@ -6,4 +6,10 @@
     <files-path
         name="internal_update_apks"
         path="." />
+    <external-path
+        name="public_downloads_releasefetch"
+        path="Download/ReleaseFetch" />
+    <external-path
+        name="public_downloads_plural_releasefetch"
+        path="Downloads/ReleaseFetch" />
 </paths>

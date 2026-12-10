@@ -60,11 +60,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -322,13 +322,16 @@ private fun CreatorHeroCard(
         label = "creator_card_elevation",
     )
 
-    val cardBrush = Brush.linearGradient(
-        colors = listOf(
-            semanticColors.heroGradientStart,
-            MaterialTheme.colorScheme.surface,
-            semanticColors.heroGradientEnd,
-        ),
-    )
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val cardBrush = remember(semanticColors, surfaceColor) {
+        Brush.linearGradient(
+            colors = listOf(
+                semanticColors.heroGradientStart,
+                surfaceColor,
+                semanticColors.heroGradientEnd,
+            ),
+        )
+    }
 
     Surface(
         modifier = Modifier
@@ -507,11 +510,15 @@ private fun AnimatedGradientAvatar(
             .build()
     }
 
+    val sweepBrush = remember(ringColors) {
+        Brush.sweepGradient(colors = ringColors)
+    }
+
     Box(
         modifier = modifier.size(114.dp),
         contentAlignment = Alignment.Center,
     ) {
-        // Subtle breathing glow halo behind the ring (drawn in graphics/canvas layer)
+        // Subtle breathing glow halo behind the ring (cached gradient, modulated via alpha)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -520,20 +527,28 @@ private fun AnimatedGradientAvatar(
                     scaleX = glowPulse * boostScale
                     scaleY = glowPulse * boostScale
                 }
-                .drawBehind {
+                .drawWithCache {
                     val radius = size.minDimension / 2f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                colorScheme.primary.copy(alpha = glowAlpha),
-                                colorScheme.tertiary.copy(alpha = glowAlpha * 0.55f),
-                                Color.Transparent,
-                            ),
-                            center = center,
-                            radius = radius,
+                    val centerOffset = androidx.compose.ui.geometry.Offset(
+                        x = size.width / 2f,
+                        y = size.height / 2f,
+                    )
+                    val glowBrush = Brush.radialGradient(
+                        colors = listOf(
+                            colorScheme.primary,
+                            colorScheme.tertiary.copy(alpha = 0.55f),
+                            Color.Transparent,
                         ),
+                        center = centerOffset,
                         radius = radius,
                     )
+                    onDrawBehind {
+                        drawCircle(
+                            brush = glowBrush,
+                            radius = radius,
+                            alpha = glowAlpha,
+                        )
+                    }
                 },
         )
 
@@ -545,7 +560,7 @@ private fun AnimatedGradientAvatar(
             val radius = (size.minDimension - strokeWidth) / 2f
             rotate(degrees = ringRotation) {
                 drawCircle(
-                    brush = Brush.sweepGradient(colors = ringColors, center = Offset(size.width / 2f, size.height / 2f)),
+                    brush = sweepBrush,
                     radius = radius,
                     style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
                 )

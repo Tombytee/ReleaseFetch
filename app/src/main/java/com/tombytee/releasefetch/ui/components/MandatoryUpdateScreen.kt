@@ -40,6 +40,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,9 +77,16 @@ fun MandatoryUpdateScreen(
     onUnknownSourcesResultReturned: () -> Unit,
     onRetryDownloadClicked: () -> Unit,
     modifier: Modifier = Modifier,
+    onLaterClicked: () -> Unit = {},
 ) {
-    // Strictly lock back navigation while a mandatory update is pending
-    BackHandler(enabled = true) { }
+    val isMandatory = state.manifest.mandatoryUpdate
+
+    // Strictly lock back navigation while a mandatory update is pending; allow Later for optional updates
+    BackHandler(enabled = true) {
+        if (!isMandatory) {
+            onLaterClicked()
+        }
+    }
 
     val unknownSourcesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -163,7 +171,9 @@ fun MandatoryUpdateScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.SystemUpdate,
-                            contentDescription = stringResource(R.string.update_required_title),
+                            contentDescription = stringResource(
+                                if (isMandatory) R.string.update_required_title else R.string.update_optional_title,
+                            ),
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(26.dp),
                         )
@@ -174,13 +184,17 @@ fun MandatoryUpdateScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = stringResource(R.string.update_required_title),
+                            text = stringResource(
+                                if (isMandatory) R.string.update_required_title else R.string.update_optional_title,
+                            ),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = stringResource(R.string.update_required_subtitle),
+                            text = stringResource(
+                                if (isMandatory) R.string.update_required_subtitle else R.string.update_optional_subtitle,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -232,7 +246,7 @@ fun MandatoryUpdateScreen(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
                         Text(
-                            text = "Required",
+                            text = if (isMandatory) "Required" else "Available",
                             style = MaterialTheme.typography.labelSmall,
                             color = semanticColors.onRecommendedContainer,
                         )
@@ -301,10 +315,8 @@ fun MandatoryUpdateScreen(
                             .verticalScroll(rememberScrollState())
                     }
                     Box(modifier = notesBodyModifier) {
-                        Text(
-                            text = state.manifest.releaseNotes,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        MarkdownText(
+                            markdown = state.manifest.releaseNotes,
                             modifier = Modifier.testTag("update_release_notes"),
                         )
                     }
@@ -320,6 +332,57 @@ fun MandatoryUpdateScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     when (val step = state.step) {
+                        is UpdateStep.ReadyToDownload -> {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(semanticColors.recommendedContainer, innerShape)
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.SystemUpdate,
+                                    contentDescription = null,
+                                    tint = semanticColors.recommendedAccent,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (isMandatory) {
+                                            R.string.update_status_ready_download
+                                        } else {
+                                            R.string.update_status_ready_download_optional
+                                        },
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = semanticColors.onRecommendedContainer,
+                                )
+                            }
+
+                            Button(
+                                onClick = onInstallClicked,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("update_start_download_button"),
+                                shape = innerShape,
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Download,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.update_action_start_download),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+
                         is UpdateStep.Downloading -> {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -455,7 +518,13 @@ fun MandatoryUpdateScreen(
                                         modifier = Modifier.size(20.dp),
                                     )
                                     Text(
-                                        text = stringResource(R.string.update_install_cancelled_note),
+                                        text = stringResource(
+                                            if (isMandatory) {
+                                                R.string.update_install_cancelled_note
+                                            } else {
+                                                R.string.update_install_cancelled_optional_note
+                                            },
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = semanticColors.onWarningContainer,
                                     )
@@ -598,6 +667,23 @@ fun MandatoryUpdateScreen(
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
+                        }
+                    }
+
+                    if (!isMandatory) {
+                        OutlinedButton(
+                            onClick = onLaterClicked,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("update_later_button"),
+                            shape = innerShape,
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.update_action_later),
+                                fontWeight = FontWeight.Medium,
+                            )
                         }
                     }
                 }

@@ -8,13 +8,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [SavedRepoEntity::class, CachedRepoPageEntity::class],
-    version = 2,
+    entities = [SavedRepoEntity::class, CachedRepoPageEntity::class, DownloadedApkEntity::class],
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun savedRepoDao(): SavedRepoDao
     abstract fun repoCacheDao(): RepoCacheDao
+    abstract fun downloadedApkDao(): DownloadedApkDao
 
     companion object {
         @Volatile
@@ -39,6 +40,28 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `downloaded_apks` (
+                        `assetId` INTEGER NOT NULL,
+                        `repoFullName` TEXT NOT NULL,
+                        `releaseId` INTEGER NOT NULL,
+                        `releaseTag` TEXT NOT NULL,
+                        `assetName` TEXT NOT NULL,
+                        `downloadUrl` TEXT NOT NULL,
+                        `localUri` TEXT NOT NULL,
+                        `totalBytes` INTEGER NOT NULL,
+                        `downloadedBytes` INTEGER NOT NULL,
+                        `downloadedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`assetId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -46,7 +69,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "releasefetch_db",
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

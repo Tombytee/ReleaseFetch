@@ -16,6 +16,7 @@ import com.tombytee.releasefetch.data.update.EnqueuedUpdateDownload
 import com.tombytee.releasefetch.data.update.InstalledAppVersion
 import com.tombytee.releasefetch.data.update.ManifestInvalidReason
 import com.tombytee.releasefetch.data.update.ManifestValidationResult
+import com.tombytee.releasefetch.data.update.ManualUpdateCheckResult
 import com.tombytee.releasefetch.data.update.PersistedUpdateDownload
 import com.tombytee.releasefetch.data.update.UpdateLaunchEffect
 import com.tombytee.releasefetch.data.update.UpdateManifest
@@ -67,6 +68,31 @@ class AppUpdateManagerTest {
         val manifest = (valid as ManifestValidationResult.Valid).manifest
         assertEquals("2.1.0", manifest.versionName)
         assertEquals(5L, manifest.versionCode)
+        assertFalse(manifest.mandatoryUpdate)
+
+        val mandatoryJson = """
+            {
+              "versionName": "2.1.0",
+              "versionCode": 5,
+              "apkUrl": "https://github.com/Tombytee/ReleaseFetch-Update/releases/download/v2.1.0/releasefetch.apk",
+              "releaseNotes": "Mandatory fix.",
+              "mandatoryUpdate": true
+            }
+        """.trimIndent()
+        val mandatoryParsed = UpdateManifestValidator.parseAndValidate(mandatoryJson) as ManifestValidationResult.Valid
+        assertTrue(mandatoryParsed.manifest.mandatoryUpdate)
+
+        val optionalJson = """
+            {
+              "versionName": "2.1.0",
+              "versionCode": 5,
+              "apkUrl": "https://github.com/Tombytee/ReleaseFetch-Update/releases/download/v2.1.0/releasefetch.apk",
+              "releaseNotes": "Optional update.",
+              "mandatoryUpdate": false
+            }
+        """.trimIndent()
+        val optionalParsed = UpdateManifestValidator.parseAndValidate(optionalJson) as ManifestValidationResult.Valid
+        assertFalse(optionalParsed.manifest.mandatoryUpdate)
 
         val placeholderUrls = listOf(
             "https://example.com/app.apk",
@@ -117,8 +143,12 @@ class AppUpdateManagerTest {
         )
 
         val snackbars = mutableListOf<String>()
+        val manualResults = mutableListOf<ManualUpdateCheckResult>()
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             manager.snackbarEvents.collect { snackbars += it }
+        }
+        val manualCollectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            manager.manualCheckResults.collect { manualResults += it }
         }
 
         // Automatic foreground check fails silently
@@ -126,15 +156,17 @@ class AppUpdateManagerTest {
         advanceUntilIdle()
         assertEquals(AppUpdateUiState.UpToDate, manager.uiState.value)
         assertTrue(snackbars.isEmpty())
+        assertTrue(manualResults.isEmpty())
 
-        // Manual check surfaces non-blocking snackbar on network error
+        // Manual check surfaces non-blocking snackbar and ManualUpdateCheckResult.Error on network error
         manager.checkForUpdatesManually()
         advanceUntilIdle()
         assertEquals(AppUpdateUiState.UpToDate, manager.uiState.value)
         assertEquals(1, snackbars.size)
         assertTrue(snackbars.first().contains("Could not check for updates"))
+        assertTrue(manualResults.last() is ManualUpdateCheckResult.Error)
 
-        // Manual check surfaces non-blocking snackbar on placeholder URL
+        // Manual check surfaces non-blocking snackbar and error on placeholder URL
         fetcherResult = Result.success(
             """{"versionName":"2.0","versionCode":2,"apkUrl":"https://example.com/placeholder.apk","releaseNotes":"notes"}""",
         )
@@ -143,8 +175,18 @@ class AppUpdateManagerTest {
         assertEquals(AppUpdateUiState.UpToDate, manager.uiState.value)
         assertEquals(2, snackbars.size)
         assertTrue(snackbars.last().contains("not published yet"))
+        assertTrue(manualResults.last() is ManualUpdateCheckResult.Error)
+
+        // Manual check when up to date emits ManualUpdateCheckResult.UpToDate("1.0")
+        fetcherResult = Result.success(
+            """{"versionName":"1.0","versionCode":1,"apkUrl":"https://github.com/Tombytee/ReleaseFetch-Update/releases/download/v1.0/app.apk","releaseNotes":"current"}""",
+        )
+        manager.checkForUpdatesManually()
+        advanceUntilIdle()
+        assertEquals(ManualUpdateCheckResult.UpToDate("1.0"), manualResults.last())
 
         collectJob.cancel()
+        manualCollectJob.cancel()
     }
 
     @Test
@@ -179,13 +221,21 @@ class AppUpdateManagerTest {
             manager.launchEffects.collect { effects += it }
         }
 
-        // Initial launch triggers download
+        // Initial launch detects update but does not download automatically (ReadyToDownload)
         manager.onAppForegrounded()
         testScheduler.advanceTimeBy(10L)
         testScheduler.runCurrent()
 
-        assertEquals(1, gateway.enqueueCount)
+        assertEquals(0, gateway.enqueueCount)
         assertTrue(manager.uiState.value is AppUpdateUiState.UpdateRequired)
+        assertTrue((manager.uiState.value as AppUpdateUiState.UpdateRequired).step is UpdateStep.ReadyToDownload)
+
+        // User taps Update button -> starts download
+        manager.onInstallClicked()
+        testScheduler.advanceTimeBy(10L)
+        testScheduler.runCurrent()
+
+        assertEquals(1, gateway.enqueueCount)
         assertTrue((manager.uiState.value as AppUpdateUiState.UpdateRequired).step is UpdateStep.Downloading)
 
         // Returning to foreground again for the same version must NOT enqueue a second download
@@ -247,6 +297,7 @@ class AppUpdateManagerTest {
                 versionCode = 4L,
                 apkUrl = "https://github.com/Tombytee/ReleaseFetch-Update/releases/download/v2.2.0/app.apk",
                 releaseNotes = "Critical fix for asset downloads.",
+                mandatoryUpdate = true,
             ),
             step = UpdateStep.ReadyToInstall(wasCancelledOrFailed = true),
         )
@@ -267,6 +318,8 @@ class AppUpdateManagerTest {
         }
 
         composeTestRule.onNodeWithTag("mandatory_update_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Update Required").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("update_later_button").assertDoesNotExist()
         composeTestRule.onNodeWithTag("update_release_notes").assertIsDisplayed()
         composeTestRule.onNodeWithText("v2.2.0 (4)").assertIsDisplayed()
         composeTestRule.onNodeWithTag("update_install_button")
@@ -281,6 +334,97 @@ class AppUpdateManagerTest {
         composeTestRule.waitForIdle()
         assertFalse(composeTestRule.activity.isFinishing)
         composeTestRule.onNodeWithTag("mandatory_update_screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun `optional update screen shows Later button and dismisses cleanly while keeping manual check functional`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val gateway = FakeUpdateGateway(installedVersionCode = 1L, installedVersionName = "1.0")
+        val store = InMemoryUpdateStateStore()
+        var currentJson = """
+            {
+              "versionName": "2.3.0",
+              "versionCode": 6,
+              "apkUrl": "https://github.com/Tombytee/ReleaseFetch-Update/releases/download/v2.3.0/app.apk",
+              "releaseNotes": "Optional UI improvements.",
+              "mandatoryUpdate": false
+            }
+        """.trimIndent()
+
+        val manager = AppUpdateManager(
+            gateway = gateway,
+            stateStore = store,
+            manifestFetcher = UpdateManifestFetcher { Result.success(currentJson) },
+            ioDispatcher = dispatcher,
+            pollIntervalMs = 25L,
+            scope = TestScope(dispatcher),
+        )
+
+        manager.onAppForegrounded()
+        advanceUntilIdle()
+
+        val detected = manager.uiState.value as AppUpdateUiState.UpdateRequired
+        assertFalse(detected.manifest.mandatoryUpdate)
+        assertEquals(UpdateStep.ReadyToDownload, detected.step)
+
+        var laterClicks = 0
+        composeTestRule.setContent {
+            ReleaseFetchTheme(dynamicColor = false) {
+                MandatoryUpdateScreen(
+                    state = detected,
+                    launchEffects = kotlinx.coroutines.flow.emptyFlow(),
+                    systemGateway = gateway,
+                    onAllowUnknownSourcesClicked = {},
+                    onInstallClicked = {},
+                    onInstallerResultReturned = {},
+                    onUnknownSourcesResultReturned = {},
+                    onRetryDownloadClicked = {},
+                    onLaterClicked = {
+                        laterClicks++
+                        manager.onLaterClicked()
+                    },
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Update Available").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("update_later_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(1, laterClicks)
+        assertEquals(AppUpdateUiState.UpToDate, manager.uiState.value)
+
+        // Automatic foreground check keeps optional update dismissed for the session
+        manager.onAppForegrounded()
+        advanceUntilIdle()
+        assertEquals(AppUpdateUiState.UpToDate, manager.uiState.value)
+
+        // Manual check shows the optional update again
+        manager.checkForUpdatesManually()
+        advanceUntilIdle()
+        assertTrue(manager.uiState.value is AppUpdateUiState.UpdateRequired)
+
+        // Dismiss again, then remote flips mandatoryUpdate to true -> automatic check locks screen
+        manager.onLaterClicked()
+        assertEquals(AppUpdateUiState.UpToDate, manager.uiState.value)
+        currentJson = """
+            {
+              "versionName": "2.3.0",
+              "versionCode": 6,
+              "apkUrl": "https://github.com/Tombytee/ReleaseFetch-Update/releases/download/v2.3.0/app.apk",
+              "releaseNotes": "Now mandatory.",
+              "mandatoryUpdate": true
+            }
+        """.trimIndent()
+        manager.onAppForegrounded()
+        advanceUntilIdle()
+        val nowMandatory = manager.uiState.value as AppUpdateUiState.UpdateRequired
+        assertTrue(nowMandatory.manifest.mandatoryUpdate)
+
+        // onLaterClicked must be a no-op when mandatoryUpdate is true
+        manager.onLaterClicked()
+        assertTrue(manager.uiState.value is AppUpdateUiState.UpdateRequired)
     }
 
     private class InMemoryUpdateStateStore : UpdateStateStore {

@@ -9,7 +9,19 @@
     <string name="action_clear">Clear</string>
     <string name="action_retry">Retry</string>
     <string name="action_download">Download</string>
+    <string name="action_install">Install</string>
+    <string name="action_open">Open</string>
     <string name="action_open_downloads">Open Downloads</string>
+    <string name="install_permission_required_snackbar">Enable “Allow from this source” to install %1$s.</string>
+    <string name="install_permission_required_default">Enable “Allow from this source” in Settings, then tap Install again.</string>
+    <string name="install_apk_error_snackbar">Unable to launch Android’s APK installer.</string>
+    <string name="folder_access_prompt_title">Folder access needed for APK detection</string>
+    <string name="folder_access_prompt_scoped_body">Grant access to Downloads/ReleaseFetch to detect APKs already saved on your device.</string>
+    <string name="folder_access_prompt_legacy_body">Grant storage permission to check Downloads/ReleaseFetch for APKs already saved on your device.</string>
+    <string name="folder_access_grant_action">Grant Access</string>
+    <string name="folder_access_dismiss_action">Dismiss</string>
+    <string name="folder_access_wrong_folder_snackbar">Please select the Downloads/ReleaseFetch folder.</string>
+    <string name="folder_access_denied_snackbar">Storage permission is required to scan Downloads/ReleaseFetch for existing APKs.</string>
     <string name="action_pin">Pin repository</string>
     <string name="action_unpin">Unpin repository</string>
     <string name="action_remove">Remove from history</string>
@@ -27,6 +39,8 @@
     <string name="latest_badge">Latest</string>
     <string name="version_switcher_label">Release Version</string>
     <string name="downloads_drawer_title">Downloads</string>
+    <string name="downloads_folder_label">Downloads/ReleaseFetch/</string>
+    <string name="action_refresh_library">Rescan Downloads/ReleaseFetch folder</string>
     <string name="cd_repo_avatar">Repository owner avatar</string>
     <string name="cd_device_chip">Device hardware specification summary</string>
     <string name="cd_empty_releases_art">Empty releases illustration</string>
@@ -46,6 +60,12 @@
     <string name="update_error_placeholder_url">Update download link is not published yet. Continuing with current version.</string>
     <string name="update_required_title">Update Required</string>
     <string name="update_required_subtitle">A mandatory update is required to continue using ReleaseFetch.</string>
+    <string name="update_optional_title">Update Available</string>
+    <string name="update_optional_subtitle">An optional update is available. You can update now or tap Later to continue.</string>
+    <string name="update_status_ready_download">Mandatory update available</string>
+    <string name="update_status_ready_download_optional">Optional update available</string>
+    <string name="update_action_start_download">Update</string>
+    <string name="update_action_later">Later</string>
     <string name="update_whats_new">What’s New</string>
     <string name="update_status_downloading">Downloading update APK…</string>
     <string name="update_status_paused">Download waiting or paused…</string>
@@ -58,9 +78,10 @@
     <string name="update_action_retry_download">Retry Download</string>
     <string name="update_status_installing">Confirm installation in Android’s installer…</string>
     <string name="update_install_cancelled_note">Installation was not completed. Please install the update to continue using ReleaseFetch.</string>
+    <string name="update_install_cancelled_optional_note">Installation was not completed. Retry installing or tap Later to continue.</string>
     <string name="update_download_failed_title">Download Interrupted</string>
     <string name="about_developer_title">About Developer</string>
-    <string name="developer_name">Subham Kumar Prusty</string>
+    <string name="developer_name">Subham Kumar Prusty 🇮🇳</string>
     <string name="developer_credit">Built with ❤️ by Subham</string>
     <string name="developer_role_tagline">Indie Android Developer • Open-Source Creator</string>
     <string name="cd_developer_avatar">Profile photo of Subham Kumar Prusty</string>
@@ -69,6 +90,6 @@
     <string name="social_instagram">Instagram</string>
     <string name="social_threads">Threads</string>
     <string name="social_youtube">YouTube</string>
-    <string name="developer_subtitle">Neighbor\'s Eternal Struggle 🇮🇳💀</string>
+    <string name="developer_subtitle">Neighbour\'s Eternal Struggle 🇵🇰🤡</string>
     <string name="error_open_external_link">No browser or app found to open %1$s</string>
 </resources>

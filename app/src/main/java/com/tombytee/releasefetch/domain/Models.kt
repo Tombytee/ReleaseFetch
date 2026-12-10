@@ -166,4 +166,5 @@ data class DownloadItemState(
     val localUri: String? = null,
     val errorMessage: String? = null,
     val isIndeterminate: Boolean = false,
+    val bytesPerSecond: Long = 0L,
 )

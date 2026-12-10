@@ -65,6 +65,11 @@ class OkHttpUpdateManifestFetcher(
     }
 }
 
+sealed interface ManualUpdateCheckResult {
+    data class UpToDate(val versionName: String) : ManualUpdateCheckResult
+    data class Error(val message: String) : ManualUpdateCheckResult
+}
+
 class AppUpdateManager(
     private val gateway: UpdateSystemGateway,
     private val stateStore: UpdateStateStore,
@@ -85,6 +90,9 @@ class AppUpdateManager(
     private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
 
+    private val _manualCheckResults = MutableSharedFlow<ManualUpdateCheckResult>(extraBufferCapacity = 4)
+    val manualCheckResults: SharedFlow<ManualUpdateCheckResult> = _manualCheckResults.asSharedFlow()
+
     private val _launchEffects = Channel<UpdateLaunchEffect>(Channel.BUFFERED)
     val launchEffects: Flow<UpdateLaunchEffect> = _launchEffects.receiveAsFlow()
 
@@ -92,6 +100,7 @@ class AppUpdateManager(
     private val downloadMutex = Mutex()
     private var pollJob: Job? = null
     private var hasPromptedUnknownSourcesForCurrentAttempt = false
+    private var dismissedOptionalVersionCode: Long? = null
 
     fun onAppForegrounded() {
         managerScope.launch {
@@ -116,6 +125,8 @@ class AppUpdateManager(
             }
 
             when (current.step) {
+                is UpdateStep.ReadyToDownload -> Unit
+
                 is UpdateStep.PermissionRequired -> {
                     if (gateway.canRequestPackageInstalls()) {
                         val persisted = stateStore.readPersistedDownload()
@@ -177,8 +188,8 @@ class AppUpdateManager(
             val persisted = stateStore.readPersistedDownload()
             val apkPath = persisted?.localFilePath
 
-            if (apkPath == null || !withContext(ioDispatcher) { gateway.doesApkExist(apkPath) }) {
-                ensureDownloadActive(current.manifest, installed, forceFresh = true, autoPromptExternal = true)
+            if (current.step is UpdateStep.ReadyToDownload || apkPath == null || !withContext(ioDispatcher) { gateway.doesApkExist(apkPath) }) {
+                ensureDownloadActive(current.manifest, installed, forceFresh = false, autoPromptExternal = true)
                 return@launch
             }
 
@@ -209,6 +220,15 @@ class AppUpdateManager(
         }
     }
 
+    fun onLaterClicked() {
+        val current = _uiState.value as? AppUpdateUiState.UpdateRequired ?: return
+        if (current.manifest.mandatoryUpdate) return
+        dismissedOptionalVersionCode = current.manifest.versionCode
+        pollJob?.cancel()
+        pollJob = null
+        _uiState.value = AppUpdateUiState.UpToDate
+    }
+
     suspend fun cleanupIfUpgraded(): Boolean {
         return withContext(ioDispatcher) {
             val installed = gateway.getInstalledAppVersion()
@@ -219,6 +239,7 @@ class AppUpdateManager(
                 gateway.removeDownloadAndFile(persisted.downloadId, persisted.localFilePath)
                 stateStore.clearPersistedDownload()
                 hasPromptedUnknownSourcesForCurrentAttempt = false
+                dismissedOptionalVersionCode = null
                 _uiState.value = AppUpdateUiState.UpToDate
                 return@withContext true
             }
@@ -232,6 +253,7 @@ class AppUpdateManager(
                     stateStore.clearPersistedDownload()
                 }
                 hasPromptedUnknownSourcesForCurrentAttempt = false
+                dismissedOptionalVersionCode = null
                 _uiState.value = AppUpdateUiState.UpToDate
                 return@withContext true
             }
@@ -255,11 +277,16 @@ class AppUpdateManager(
             return
         }
 
+        if (!persisted.mandatoryUpdate && dismissedOptionalVersionCode == persisted.targetVersionCode) {
+            return
+        }
+
         val manifest = UpdateManifest(
             versionName = persisted.targetVersionName,
             versionCode = persisted.targetVersionCode,
             apkUrl = persisted.apkUrl,
             releaseNotes = persisted.releaseNotes,
+            mandatoryUpdate = persisted.mandatoryUpdate,
         )
         ensureDownloadActive(manifest, installed, forceFresh = false, autoPromptExternal = false)
     }
@@ -270,13 +297,16 @@ class AppUpdateManager(
         }
         if (isManual) {
             _isCheckingManual.value = true
+            dismissedOptionalVersionCode = null
         }
         try {
             val installed = withContext(ioDispatcher) { gateway.getInstalledAppVersion() }
             val fetchResult = manifestFetcher.fetchManifest(manifestUrl)
             val rawJson = fetchResult.getOrElse {
                 if (isManual) {
-                    _snackbarEvents.tryEmit("Could not check for updates right now. Please try again later.")
+                    val errorMsg = "Could not check for updates right now. Please try again later."
+                    _snackbarEvents.tryEmit(errorMsg)
+                    _manualCheckResults.tryEmit(ManualUpdateCheckResult.Error(errorMsg))
                 }
                 return
             }
@@ -295,16 +325,19 @@ class AppUpdateManager(
                                 "Update metadata is currently invalid or unavailable."
                         }
                         _snackbarEvents.tryEmit(message)
+                        _manualCheckResults.tryEmit(ManualUpdateCheckResult.Error(message))
                     }
                 }
 
                 is ManifestValidationResult.Valid -> {
                     val manifest = validation.manifest
                     if (manifest.versionCode <= installed.versionCode) {
+                        dismissedOptionalVersionCode = null
                         clearPersistedIfMatchesOrUnlocked(installed.versionCode)
                         _uiState.value = AppUpdateUiState.UpToDate
                         if (isManual) {
                             _snackbarEvents.tryEmit("You are running the latest version (${installed.versionName}).")
+                            _manualCheckResults.tryEmit(ManualUpdateCheckResult.UpToDate(installed.versionName))
                         }
                     } else {
                         val currentRequired = _uiState.value as? AppUpdateUiState.UpdateRequired
@@ -313,21 +346,43 @@ class AppUpdateManager(
                             currentRequired.manifest.apkUrl == manifest.apkUrl
 
                         if (sameVersionInProgress) {
-                            // Keep active state/progress intact; just refresh notes if updated
-                            if (currentRequired.manifest.releaseNotes != manifest.releaseNotes) {
+                            // Keep active state/progress intact; refresh notes or mandatory flag if updated
+                            if (currentRequired.manifest.releaseNotes != manifest.releaseNotes ||
+                                currentRequired.manifest.mandatoryUpdate != manifest.mandatoryUpdate
+                            ) {
                                 _uiState.value = currentRequired.copy(manifest = manifest)
                             }
                             if (currentRequired.step is UpdateStep.Downloading) {
                                 refreshActiveDownloadOnce()
                             }
                         } else {
-                            hasPromptedUnknownSourcesForCurrentAttempt = false
-                            ensureDownloadActive(
-                                manifest = manifest,
-                                installed = installed,
-                                forceFresh = false,
-                                autoPromptExternal = true,
-                            )
+                            val isDismissedForSession = !isManual &&
+                                !manifest.mandatoryUpdate &&
+                                dismissedOptionalVersionCode == manifest.versionCode
+
+                            if (!isDismissedForSession) {
+                                val persisted = withContext(ioDispatcher) { stateStore.readPersistedDownload() }
+                                val hasActiveOrPersistedDownload = persisted != null &&
+                                    persisted.targetVersionCode == manifest.versionCode &&
+                                    persisted.apkUrl == manifest.apkUrl
+
+                                if (hasActiveOrPersistedDownload) {
+                                    hasPromptedUnknownSourcesForCurrentAttempt = false
+                                    ensureDownloadActive(
+                                        manifest = manifest,
+                                        installed = installed,
+                                        forceFresh = false,
+                                        autoPromptExternal = true,
+                                    )
+                                } else {
+                                    _uiState.value = AppUpdateUiState.UpdateRequired(
+                                        installedVersionName = installed.versionName,
+                                        installedVersionCode = installed.versionCode,
+                                        manifest = manifest,
+                                        step = UpdateStep.ReadyToDownload,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -442,6 +497,7 @@ class AppUpdateManager(
                     apkUrl = manifest.apkUrl,
                     localFilePath = enqueued.localFilePath,
                     releaseNotes = manifest.releaseNotes,
+                    mandatoryUpdate = manifest.mandatoryUpdate,
                 )
                 withContext(ioDispatcher) { stateStore.savePersistedDownload(record) }
                 _uiState.value = AppUpdateUiState.UpdateRequired(

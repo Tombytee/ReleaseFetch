@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val appContext = applicationContext
+        com.tombytee.releasefetch.data.download.ReleaseFolderManager.verifyAndEnsureFolderOnStartup(appContext)
         Coil.setImageLoader {
             ImageLoader.Builder(appContext)
                 .memoryCache {
@@ -85,7 +86,11 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            ReleaseFetchTheme {
+            val themeOverride by com.tombytee.releasefetch.ui.theme.ThemePreferences.isDarkModeFlow(applicationContext)
+                .collectAsStateWithLifecycle(initialValue = null)
+            val useDark = themeOverride ?: androidx.compose.foundation.isSystemInDarkTheme()
+
+            ReleaseFetchTheme(darkTheme = useDark) {
                 val updateState by updateManager.uiState.collectAsStateWithLifecycle()
                 when (val currentUpdate = updateState) {
                     is AppUpdateUiState.UpdateRequired -> {
@@ -98,6 +103,7 @@ class MainActivity : ComponentActivity() {
                             onInstallerResultReturned = updateManager::onInstallerResultReturned,
                             onUnknownSourcesResultReturned = updateManager::onAppResumed,
                             onRetryDownloadClicked = updateManager::onRetryDownloadClicked,
+                            onLaterClicked = updateManager::onLaterClicked,
                         )
                     }
 

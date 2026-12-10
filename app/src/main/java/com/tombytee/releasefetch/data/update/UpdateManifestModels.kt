@@ -16,6 +16,7 @@ data class UpdateManifestDto(
     @param:Json(name = "versionCode") val versionCode: Long? = null,
     @param:Json(name = "apkUrl") val apkUrl: String? = null,
     @param:Json(name = "releaseNotes") val releaseNotes: String? = null,
+    @param:Json(name = "mandatoryUpdate") val mandatoryUpdate: Boolean? = null,
 )
 
 @Immutable
@@ -24,6 +25,7 @@ data class UpdateManifest(
     val versionCode: Long,
     val apkUrl: String,
     val releaseNotes: String,
+    val mandatoryUpdate: Boolean = false,
 )
 
 enum class ManifestInvalidReason {
@@ -48,10 +50,14 @@ data class PersistedUpdateDownload(
     val apkUrl: String,
     val localFilePath: String,
     val releaseNotes: String,
+    val mandatoryUpdate: Boolean = false,
 )
 
 @Immutable
 sealed interface UpdateStep {
+    @Immutable
+    data object ReadyToDownload : UpdateStep
+
     @Immutable
     data class Downloading(
         val progressPercent: Int,
@@ -172,6 +178,7 @@ object UpdateManifestValidator {
                 versionCode = versionCode,
                 apkUrl = apkUrl,
                 releaseNotes = releaseNotes,
+                mandatoryUpdate = dto.mandatoryUpdate ?: false,
             )
         )
     }

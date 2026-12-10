@@ -25,6 +25,7 @@ class UpdateStatePreferences(
         val apkUrl = prefs.getString(KEY_APK_URL, null)
         val localFilePath = prefs.getString(KEY_LOCAL_FILE_PATH, null)
         val releaseNotes = prefs.getString(KEY_RELEASE_NOTES, "") ?: ""
+        val mandatoryUpdate = prefs.getBoolean(KEY_MANDATORY_UPDATE, false)
 
         if (
             downloadId <= 0L ||
@@ -43,6 +44,7 @@ class UpdateStatePreferences(
             apkUrl = apkUrl,
             localFilePath = localFilePath,
             releaseNotes = releaseNotes,
+            mandatoryUpdate = mandatoryUpdate,
         )
     }
 
@@ -54,6 +56,7 @@ class UpdateStatePreferences(
             .putString(KEY_APK_URL, record.apkUrl)
             .putString(KEY_LOCAL_FILE_PATH, record.localFilePath)
             .putString(KEY_RELEASE_NOTES, record.releaseNotes)
+            .putBoolean(KEY_MANDATORY_UPDATE, record.mandatoryUpdate)
             .apply()
     }
 
@@ -69,5 +72,6 @@ class UpdateStatePreferences(
         const val KEY_APK_URL = "apk_url"
         const val KEY_LOCAL_FILE_PATH = "local_file_path"
         const val KEY_RELEASE_NOTES = "release_notes"
+        const val KEY_MANDATORY_UPDATE = "mandatory_update"
     }
 }
