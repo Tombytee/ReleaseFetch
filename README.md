@@ -1,121 +1,267 @@
+ <div align="center">
+
 # ReleaseFetch
 
-**Smart GitHub release discovery, device-compatible APK matching, and an integrated Download Manager & APK Library for Android.**
+### Smart GitHub Release Analyzer for Android
 
-ReleaseFetch takes the guesswork out of downloading Android apps and release binaries from GitHub. Paste any public repository link, inspect its releases and assets without navigating web pages, identify the APK built for your device's CPU architecture, and manage every download directly inside the app.
+**Find the right APK. Download it. Manage it. All in one place.**
 
-- **Latest Release:** [ReleaseFetch Releases](https://github.com/Tombytee/ReleaseFetch/releases/latest)
-- **Direct APK Download:** [`app-release.apk`](https://github.com/Tombytee/ReleaseFetch/releases/latest/download/app-release.apk)
-- **Source & Issues:** [GitHub Repository](https://github.com/Tombytee/ReleaseFetch) · [Report an Issue](https://github.com/Tombytee/ReleaseFetch/issues)
+[![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://www.android.com/)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
+[![Jetpack Compose](https://img.shields.io/badge/Jetpack-Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
+
+[**Download Latest Version**](https://github.com/Tombytee/ReleaseFetch/releases/latest) · [**Report a Bug**](https://github.com/Tombytee/ReleaseFetch/issues) · [**Source Code**](https://github.com/Tombytee/ReleaseFetch)
+
+</div>
 
 ---
 
-## Key Features
+## 📱 About ReleaseFetch
 
-### 1. GitHub Release Analyzer
-- **Flexible Repository Input:** Paste a full GitHub repository URL (`https://github.com/owner/repo`), `owner/repo` shorthand, or SSH-style path.
-- **Release Browser & Pagination:** Switch between release tags, read release notes, and load older release pages on demand.
-- **Categorized Assets:** Automatically separates source archives from build artifacts and groups downloads by platform (`Android`, `Windows`, `macOS`, `Linux`, `iOS`, and `Other`).
-- **Offline-Friendly History & Cache:** Pin favorite repositories, revisit recent analyses, and browse previously cached release pages backed by Room.
+ReleaseFetch makes discovering and downloading GitHub releases effortless.
 
-### 2. Smart Device Architecture Matching
-ReleaseFetch inspects your device profile (`Build.SUPPORTED_ABIS`, Android version, and SDK level) and scores Android APK assets accordingly:
+Simply paste a public GitHub repository URL to explore its releases, inspect available assets, and automatically identify APKs compatible with your device.
 
-| Architecture | Description |
+No manually searching through assets. No guessing which APK to download.
+
+Everything is managed through a clean Android interface with an integrated Download Manager and APK Library.
+
+## ✨ Features
+
+### 🔍 GitHub Release Analyzer
+
+- **Flexible Repository Input** — Supports full GitHub URLs, `owner/repo` shorthand, and SSH-style paths.
+- **Release Browser** — Explore release versions, switch between tags, and read release notes.
+- **Smart Pagination** — Load older releases on demand.
+- **Platform Categories** — Automatically organizes assets into Android, Windows, macOS, Linux, iOS, and Other.
+- **Repository History** — Pin favourite repositories and revisit recent analyses.
+- **Offline-Friendly Cache** — Access previously cached release information.
+
+### 🎯 Smart APK Compatibility Detection
+
+ReleaseFetch analyzes your device's CPU architecture, Android version, and SDK level to find suitable APK builds.
+
+| Architecture | Supported Device Type |
 |:---|:---|
-| `arm64-v8a` | 64-bit ARM devices |
-| `armeabi-v7a` | 32-bit ARM devices |
-| `x86_64` | 64-bit x86 / emulator devices |
-| `universal` | Multi-architecture / ABI-independent APKs |
+| `arm64-v8a` | 64-bit ARM |
+| `armeabi-v7a` | 32-bit ARM |
+| `x86_64` | 64-bit x86 / Emulators |
+| `universal` | Universal / ABI-independent |
 
-Compatible builds are highlighted and recommended at the top of the release view so you install the right APK the first time.
+Compatible builds are automatically scored and highlighted with a recommendation, helping you choose the right APK.
 
-### 3. Advanced Download Manager & APK Library
-Accessible directly from the top bar, the built-in Download Manager turns `Downloads/ReleaseFetch/` into a live, organized APK library:
-- **Live Active Downloads:** Real-time percentage, transfer speed (`B/s`, `KB/s`, `MB/s`), downloaded vs. total file size, Material 3 circular progress rings, fluid indeterminate/determinate progress bars, and working download cancellation.
-- **Separate Status Sections:** Keeps active transfers (`Queued`, `Running`, `Paused`), failed downloads, and non-APK completed downloads cleanly organized.
-- **Automatic APK Library Sync:** Completed APK downloads appear automatically in the library without manual refreshing, alongside APKs copied manually into `Downloads/ReleaseFetch/`. Externally deleted files are pruned automatically on refresh/resume.
-- **Search, Sort & Bulk Management:** Filter APKs by filename, sort by **Newest**, **Oldest**, **Name**, or **File size**, and delete individual APKs or multi-select for bulk deletion with confirmation.
-- **Storage Overview:** Displays the total number of available APKs and combined storage occupied in `Downloads/ReleaseFetch/`.
-- **Quick Actions:** One-tap **Install**, **Share**, **Delete**, manual **Rescan**, and **Open Downloads** folder shortcut.
+### 📥 Advanced Download Manager & APK Library
 
-### 4. Appearance, Settings & In-App Updates
-- **Theme Mode Selector:** Choose **Auto** (follows system Light/Dark mode), **Light**, or **Dark** inside **Settings → Appearance**, with Material You dynamic color support on Android 12+.
-- **In-App Update Checker:** Automatically checks for newer versions on launch and supports manual checks in **Settings → System & Updates**, handling both optional and mandatory updates with download progress and unknown-sources permission guidance.
+A complete download management experience, integrated directly into ReleaseFetch.
+
+- **Live Download Tracking** — Monitor download progress, transfer speed, and downloaded file size.
+- **Visual Progress Indicators** — Material 3 progress rings and fluid progress indicators.
+- **Download Cancellation** — Cancel active downloads whenever needed.
+- **Organized Download Status** — Separate active, queued, paused, failed, and completed downloads.
+- **Automatic APK Detection** — Automatically detects completed downloads and manually copied APKs.
+- **APK Search** — Quickly find files by filename.
+- **Smart Sorting** — Sort by Newest, Oldest, Name, or File Size.
+- **Bulk Selection** — Select and delete multiple APKs with confirmation.
+- **Storage Overview** — View total APK count and combined storage usage.
+- **Quick Actions** — Install, Share, Delete, Rescan, and open the Downloads folder.
+
+### 🎨 Appearance & Settings
+
+- **Auto Mode** — Automatically follows your Android system theme.
+- **Light Mode** — A clean light appearance.
+- **Dark Mode** — A comfortable dark appearance.
+- **Material You** — Dynamic color support on Android 12+.
+- **Persistent Preferences** — Your selected appearance is remembered.
+
+### 🔄 In-App Update System
+
+- Automatic update checks on launch.
+- Manual update checks from Settings.
+- Optional and mandatory update support.
+- Download progress and installation guidance.
+- Clear update notifications and dialogs.
 
 ---
 
-## Workflow Overview
+## ⬇️ Download & Installation
 
-```mermaid
-flowchart TD
-    A(["Paste GitHub Repo URL or owner/repo"]) --> B["Fetch Releases via GitHub API"]
-    B --> C["Detect Device CPU ABI & Android SDK"]
-    C --> D["Score & Highlight Compatible APKs"]
-    D --> E["Start Foreground Service Download"]
-    E --> F["Save to Downloads/ReleaseFetch/"]
-    F --> G(["Manage, Share, or Install from APK Library"])
+<div align="center">
+
+### Get the Latest Release
+
+[![Download APK](https://img.shields.io/badge/Download-Latest%20APK-2EA44F?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Tombytee/ReleaseFetch/releases/latest/download/app-release.apk)
+
+[View All Releases](https://github.com/Tombytee/ReleaseFetch/releases)
+
+</div>
+
+**Installation steps**
+
+1. Download the APK from the official GitHub release.
+2. Open the downloaded APK.
+3. If prompted, allow installation from the browser or file manager you are using.
+4. Follow Android's package installer instructions.
+5. Open ReleaseFetch and start analyzing GitHub repositories.
+
+### ⚠️ Installation & Play Protect Troubleshooting
+
+Android and Google Play Protect may sometimes display security warnings when installing APKs outside the Play Store.
+
+If you encounter a warning:
+
+**1. Check for Install Anyway**
+
+- Expand **More details** if the option is available.
+- Check whether Android offers **Install anyway** or a similar override.
+- Only proceed if you have verified that the APK came from the official ReleaseFetch GitHub repository.
+
+**2. If installation is still blocked**
+
+For a trusted APK that you have independently verified, you may temporarily disable Play Protect scanning:
+
+1. Open Google Play Store.
+2. Tap your profile picture → **Play Protect**.
+3. Open the Settings gear icon.
+4. Temporarily disable **Scan apps with Play Protect**.
+5. Retry installation.
+6. Turn Play Protect back ON immediately afterwards.
+
+<details>
+<summary><strong>Important security information</strong></summary>
+
+Disabling Play Protect reduces your device's protection against potentially harmful applications. This should only be a last resort for an APK whose source and integrity you have verified.
+
+Some Android security blocks cannot be bypassed using Install Anyway. Do not ignore warnings identifying an application as harmful.
+
+Play Protect scanning and the Android **Allow from this source** permission are two separate settings.
+
+Official documentation: [Google Play Protect Help](https://support.google.com/android/answer/2812853)
+
+</details>
+
+---
+
+## 📂 Download Location & Storage
+
+All downloaded files are stored in:
+
+```text
+Downloads/
+└── ReleaseFetch/
+    ├── app-example.apk
+    ├── another-app.apk
+    └── ...
 ```
 
----
+**Storage behavior**
 
-## Download & Installation
+- The APK Library scans the actual download folder instead of relying exclusively on saved download history.
+- Completed APKs are detected automatically.
+- Manually copied APKs can also appear in the library when the required folder access is granted.
+- Deleted files are removed from the library during refresh or rescan.
+- APK files remain available after app restarts or app data clearing, provided the files themselves remain accessible.
 
-1. Open the [Latest Release](https://github.com/Tombytee/ReleaseFetch/releases/latest) page on GitHub (or download [`app-release.apk`](https://github.com/Tombytee/ReleaseFetch/releases/latest/download/app-release.apk) directly).
-2. Tap the downloaded APK on your Android device to launch the system package installer.
-3. If prompted by Android, enable **Allow from this source** for your browser or file manager (and for ReleaseFetch when installing downloaded APKs from inside the app).
-4. Open ReleaseFetch, paste a public repository such as `owner/repo`, and tap **Analyze**.
+**Android storage compatibility**
 
----
-
-## Download Folder & Storage Behavior
-
-- **Location:** All downloads are saved inside `Downloads/ReleaseFetch/`.
-- **Source of Truth:** The APK Library scans `Downloads/ReleaseFetch/` directly rather than relying on a stale database cache.
-- **Android 10+ (Scoped Storage):** ReleaseFetch queries `MediaStore.Downloads` for its own downloads and offers an optional **Link Downloads/ReleaseFetch** Storage Access Framework (SAF) folder grant to list, share, and delete APKs placed into the folder externally.
-- **Android 7.0 – 9 (API 24–28):** Uses standard runtime storage permission to read and manage files inside `Downloads/ReleaseFetch/`.
-
----
-
-## Technical Overview
-
-| Component | Details |
+| Android Version | Storage Handling |
 |:---|:---|
-| Current Version | `1.7` (`versionCode` `7`) |
-| Package ID | `com.tombytee.releasefetch` |
-| Minimum SDK | Android 7.0 (API 24) |
-| Target / Compile SDK | Android 16 (API 36) |
-| Language & UI | Kotlin 2.2.10, Jetpack Compose, Material Design 3 |
-| Concurrency & State | MVVM, StateFlow, Kotlin Coroutines |
-| Networking & JSON | Retrofit 2.12.0, OkHttp 4.10.0, Moshi 1.15.2 (KSP codegen) |
-| Local Persistence | Room 2.7.0 (repo history & release cache), DataStore Preferences 1.1.7 |
-| Image Loading | Coil 2.7.0 |
-| Downloads & Install | Foreground Service (`dataSync`), MediaStore, FileProvider |
-| Release Build | R8 Full Mode (`isMinifyEnabled = true`, `isShrinkResources = true`, DEX startup optimization) |
+| Android 10+ | MediaStore and optional SAF folder access |
+| Android 7.0–9 | Runtime storage permissions |
 
-### Building Locally
+---
+
+## 🛠️ Tech Stack
+
+| Component | Technology |
+|:---|:---|
+| Language | Kotlin 2.2.10 |
+| UI Framework | Jetpack Compose |
+| Design System | Material Design 3 |
+| Architecture | MVVM |
+| State Management | StateFlow |
+| Asynchronous Tasks | Kotlin Coroutines |
+| Networking | Retrofit 2.12.0, OkHttp 4.10.0 |
+| JSON Parsing | Moshi 1.15.2 |
+| Local Database | Room 2.7.0 |
+| Preferences | DataStore 1.1.7 |
+| Image Loading | Coil 2.7.0 |
+| Download System | Foreground Service, MediaStore |
+| APK Installation | FileProvider |
+| Release Optimization | R8 Full Mode, Resource Shrinking |
+
+## 📋 Project Information
+
+| Detail | Value |
+|:---|:---|
+| Application | ReleaseFetch |
+| Current Version | `1.7` |
+| Version Code | `7` |
+| Package ID | `com.tombytee.releasefetch` |
+| Minimum Android | 7.0 (API 24) |
+| Target SDK | 36 |
+| Compile SDK | 36 |
+| License | See repository |
+
+## 💻 Build from Source
+
+Clone the repository:
+
+```bash
+git clone https://github.com/Tombytee/ReleaseFetch.git
+cd ReleaseFetch
+```
+
+Build the debug APK:
 
 ```bash
 ./gradlew :app:assembleDebug
+```
+
+Run unit tests:
+
+```bash
 ./gradlew :app:testDebugUnitTest
 ```
 
-> Release builds (`./gradlew :app:assembleRelease`) require signing keystore environment variables (`KEYSTORE_PATH` or `my-upload-key.jks`, `STORE_PASSWORD`, and `KEY_PASSWORD`) configured in your environment.
+Build the release APK:
+
+```bash
+./gradlew :app:assembleRelease
+```
+
+> **Note:** Release builds require a configured signing keystore and the appropriate signing environment variables.
 
 ---
 
-## Contributing & Feedback
+## 🤝 Contributing
 
-Contributions, bug reports, and feature ideas are welcome:
+Contributions, bug reports, and feature suggestions are welcome!
 
-1. Fork [Tombytee/ReleaseFetch](https://github.com/Tombytee/ReleaseFetch).
-2. Create a feature branch (`git checkout -b feature/your-feature`).
-3. Commit your changes and open a Pull Request.
+1. Fork the repository.
+2. Create a feature branch.
+3. Make your changes.
+4. Submit a Pull Request.
 
-Found a bug or have a suggestion? Open an issue on [GitHub Issues](https://github.com/Tombytee/ReleaseFetch/issues).
+```bash
+git checkout -b feature/your-feature
+```
+
+Found a bug or have an idea?
+
+[**Open an Issue →**](https://github.com/Tombytee/ReleaseFetch/issues)
 
 ---
 
-## Credits
+<div align="center">
 
-Designed and developed by **Subham Kumar Prusty** ([@Tombytee](https://github.com/Tombytee)).
+## 👨‍💻 Credits
+
+**Designed & Developed by**
+
+### [Subham Kumar Prusty (@Tombytee)](https://github.com/Tombytee)
+
+*Built with curiosity and AI-assisted development. 🇮🇳*
+
+**ReleaseFetch — Find. Download. Manage.**
+
+</div>
