@@ -68,7 +68,7 @@
         "state": "uploaded",
         "size": 20027282,
         "digest": "sha256:71ade84b1220c69071c42af42647fb7153291cd8106a0f80ffdccfc13634a04d",
-        "download_count": 3,
+        "download_count": 20,
         "created_at": "2026-12-10T16:21:41Z",
         "updated_at": "2026-12-10T16:24:41Z",
         "browser_download_url": "https://github.com/Tombytee/ReleaseFetch/releases/download/v1.7/app-release.apk"
