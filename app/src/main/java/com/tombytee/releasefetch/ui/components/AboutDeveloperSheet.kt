@@ -88,8 +88,10 @@ import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
 import com.tombytee.releasefetch.R
+import com.tombytee.releasefetch.ui.theme.LocalLiquidGlassColors
 import com.tombytee.releasefetch.ui.theme.LocalReleaseColors
 import com.tombytee.releasefetch.ui.theme.MonoFontFamily
+import com.tombytee.releasefetch.ui.theme.liquidGlassSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -194,10 +196,13 @@ fun AboutDeveloperBottomSheet(
         }
     }
 
+    val glass = LocalLiquidGlassColors.current
     ModalBottomSheet(
         onDismissRequest = onDismissSheet,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = glass.glassSheetContainer,
+        scrimColor = glass.scrimColor,
+        tonalElevation = 0.dp,
     ) {
         Box(
             modifier = Modifier
@@ -322,40 +327,43 @@ private fun CreatorHeroCard(
         label = "creator_card_elevation",
     )
 
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val cardBrush = remember(semanticColors, surfaceColor) {
+    val glass = LocalLiquidGlassColors.current
+    val cardBrush = remember(glass) {
         Brush.linearGradient(
             colors = listOf(
-                semanticColors.heroGradientStart,
-                surfaceColor,
-                semanticColors.heroGradientEnd,
+                glass.recommendedGlassStart,
+                glass.nestedCardSurface,
+                glass.recommendedGlassEnd,
             ),
         )
     }
 
-    Surface(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
                 scaleX = cardScale
                 scaleY = cardScale
-            },
-        shape = cardShape,
-        shadowElevation = cardElevation,
-        tonalElevation = if (isHighlighted) 4.dp else 1.dp,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isHighlighted) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant
-            },
-        ),
+            }
+            .liquidGlassSurface(
+                shape = cardShape,
+                backgroundBrush = cardBrush,
+                borderWidth = if (isHighlighted) 1.4.dp else 1.dp,
+                rimColors = if (isHighlighted) {
+                    listOf(
+                        MaterialTheme.colorScheme.primary,
+                        glass.specularRimStart,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                    )
+                } else {
+                    null
+                },
+                shimmer = true,
+            ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(cardBrush)
                 .padding(horizontal = 20.dp, vertical = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -638,6 +646,7 @@ private fun SocialPillChip(
         }
     }
 
+    val glass = LocalLiquidGlassColors.current
     Surface(
         modifier = modifier
             .graphicsLayer {
@@ -653,11 +662,11 @@ private fun SocialPillChip(
             )
             .testTag(link.testTag),
         shape = RoundedCornerShape(50),
-        color = colorScheme.surfaceVariant.copy(alpha = 0.65f),
-        tonalElevation = if (isPressed) 4.dp else 1.dp,
+        color = glass.nestedCardSurface,
+        tonalElevation = if (isPressed) 2.dp else 0.dp,
         border = BorderStroke(
-            width = 1.dp,
-            color = accentColor.copy(alpha = 0.42f),
+            width = 0.9.dp,
+            color = accentColor.copy(alpha = 0.45f),
         ),
     ) {
         Row(

@@ -1,0 +1,153 @@
+# Automatically builds the Android APK on push to main (or manual dispatch)
+# and attaches it to a Draft GitHub Release so you can add release notes and update.json manually.
+#
+# Recommended GitHub Repository Secrets (Settings -> Secrets and variables -> Actions):
+#   - UPLOAD_KEYSTORE_BASE64 : Base64-encoded contents of your release upload keystore (.jks, alias: "upload")
+#   - STORE_PASSWORD         : Password for the upload keystore
+#   - KEY_PASSWORD           : Password for the "upload" key inside the keystore
+#
+# If those 3 secrets are not configured yet, the workflow safely builds a debug APK
+# (app-debug.apk) so CI stays green and attaches it as a draft test build + workflow artifact.
+
+name: Build & Draft Release APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - '*.md'
+  workflow_dispatch:
+    inputs:
+      create_draft_release:
+        description: 'Create or update a Draft GitHub Release with the built APK'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-release-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Read app version from Gradle config
+        id: version
+        shell: bash
+        run: |
+          VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')"
+          VERSION_CODE="$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/[^0-9]*([0-9]+).*/\1/')"
+          if [[ -z "$VERSION_NAME" || -z "$VERSION_CODE" ]]; then
+            echo "::error::Failed to parse versionName or versionCode from app/build.gradle.kts"
+            exit 1
+          fi
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "Detected version: v$VERSION_NAME ($VERSION_CODE)"
+
+      - name: Check release signing secrets
+        id: signing
+        shell: bash
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [[ -n "$UPLOAD_KEYSTORE_BASE64" && -n "$STORE_PASSWORD" && -n "$KEY_PASSWORD" ]]; then
+            printf '%s' "$UPLOAD_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${RUNNER_TEMP}/my-upload-key.jks"
+            echo "keystore_path=${RUNNER_TEMP}/my-upload-key.jks" >> "$GITHUB_OUTPUT"
+            echo "has_release_signing=true" >> "$GITHUB_OUTPUT"
+            echo "Release upload keystore decoded successfully."
+          else
+            echo "has_release_signing=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release signing secrets (UPLOAD_KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are missing. Falling back to app-debug.apk."
+          fi
+
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x gradlew
+
+      - name: Build signed Release APK
+        if: steps.signing.outputs.has_release_signing == 'true'
+        env:
+          KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          if [[ ! -f "$APK_PATH" ]]; then
+            echo "::error::Expected APK not found at $APK_PATH"
+            exit 1
+          fi
+          echo "apk_path=$APK_PATH" >> "$GITHUB_ENV"
+          echo "apk_name=app-release.apk" >> "$GITHUB_ENV"
+          echo "build_label=release" >> "$GITHUB_ENV"
+          echo "sha256=$(sha256sum "$APK_PATH" | awk '{print $1}')" >> "$GITHUB_ENV"
+
+      - name: Build fallback Debug APK (no release secrets configured)
+        if: steps.signing.outputs.has_release_signing != 'true'
+        run: |
+          if [[ ! -f debug.keystore && -f debug.keystore.base64 ]]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 --decode > debug.keystore
+          fi
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          if [[ ! -f "$APK_PATH" ]]; then
+            echo "::error::Expected APK not found at $APK_PATH"
+            exit 1
+          fi
+          echo "apk_path=$APK_PATH" >> "$GITHUB_ENV"
+          echo "apk_name=app-debug.apk" >> "$GITHUB_ENV"
+          echo "build_label=debug" >> "$GITHUB_ENV"
+          echo "sha256=$(sha256sum "$APK_PATH" | awk '{print $1}')" >> "$GITHUB_ENV"
+
+      - name: Upload APK as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ReleaseFetch-${{ steps.version.outputs.tag }}-${{ env.build_label }}
+          path: ${{ env.apk_path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create or update Draft GitHub Release
+        if: ${{ github.event_name == 'push' || inputs.create_draft_release == true }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ReleaseFetch ${{ steps.version.outputs.tag }}
+          draft: true
+          prerelease: false
+          files: ${{ env.apk_path }}
+          body: |
+            Automated **${{ env.build_label }}** APK build for `ReleaseFetch ${{ steps.version.outputs.tag }}` (`versionCode ${{ steps.version.outputs.version_code }}`).
+
+            - **Asset:** `${{ env.apk_name }}`
+            - **SHA-256:** `${{ env.sha256 }}`
+            - **Commit:** `${{ github.sha }}`
+
+            > Replace this draft note with your final release notes, publish the release, and then update `update.json` with the published APK download URL.
+            ${{ steps.signing.outputs.has_release_signing != 'true' && '> ⚠️ **Warning:** Built as a **debug** APK because `UPLOAD_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` secrets are not configured yet. Do not publish this as a production update over a release-signed install.' || '' }}
+
+      - name: Clean up decoded keystores
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/my-upload-key.jks"

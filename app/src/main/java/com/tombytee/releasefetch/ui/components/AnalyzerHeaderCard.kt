@@ -1,5 +1,10 @@
 package com.tombytee.releasefetch.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,17 +39,14 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,9 +65,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -77,14 +84,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tombytee.releasefetch.R
 import com.tombytee.releasefetch.domain.DeviceProfile
 import com.tombytee.releasefetch.domain.DownloadItemState
+import com.tombytee.releasefetch.ui.theme.LocalLiquidGlassColors
 import com.tombytee.releasefetch.ui.theme.LocalReleaseColors
 import com.tombytee.releasefetch.ui.theme.MonoFontFamily
+import com.tombytee.releasefetch.ui.theme.liquidGlassSurface
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-private val ChipPillShape = RoundedCornerShape(8.dp)
-private val IconBoxShape = RoundedCornerShape(10.dp)
+private val ChipPillShape = RoundedCornerShape(999.dp)
+private val IconBoxShape = RoundedCornerShape(12.dp)
 
 @Composable
 fun TopBrandBar(
@@ -97,31 +106,84 @@ fun TopBrandBar(
     onCheckUpdates: (() -> Unit)? = null,
     onOpenAboutDeveloper: (() -> Unit)? = null,
 ) {
+    val glass = LocalLiquidGlassColors.current
+    val colorScheme = MaterialTheme.colorScheme
+    val pillGlowColor = remember(glass.isDark) {
+        if (glass.isDark) Color.Black.copy(alpha = 0.72f) else Color.Black.copy(alpha = 0.14f)
+    }
+
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = if (glass.isDark) 6.dp else 10.dp,
+                shape = CircleShape,
+                ambientColor = pillGlowColor,
+                spotColor = pillGlowColor,
+            )
+            .liquidGlassSurface(
+                shape = CircleShape,
+                containerColor = glass.glassPillSurface,
+                borderWidth = 1.dp,
+                topSheen = true,
+            )
+            .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .weight(1f)
+                .clip(CircleShape)
                 .clickable(onClick = onBrandClick)
-                .padding(vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = stringResource(R.string.app_tagline),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                colorScheme.primary,
+                                colorScheme.primary.copy(alpha = 0.78f),
+                            ),
+                        ),
+                        shape = CircleShape,
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = glass.specularRimStart,
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Download,
+                    contentDescription = null,
+                    tint = colorScheme.onPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.app_tagline),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         Row(
@@ -129,16 +191,29 @@ fun TopBrandBar(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (onOpenAboutDeveloper != null) {
-                androidx.compose.material3.FilledTonalIconButton(
+                IconButton(
                     onClick = onOpenAboutDeveloper,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("settings_button"),
                 ) {
-                    Icon(
-                        imageVector = androidx.compose.material.icons.Icons.Outlined.Settings,
-                        contentDescription = "Settings",
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .liquidGlassSurface(
+                                shape = CircleShape,
+                                containerColor = glass.glassSurfaceSubtle,
+                                borderWidth = 0.85.dp,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "Settings",
+                            tint = colorScheme.onSurface,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
                 }
             }
 
@@ -152,51 +227,19 @@ fun TopBrandBar(
 }
 
 @Composable
-private fun CheckUpdatesHeaderButton(
-    isCheckingUpdatesFlow: StateFlow<Boolean>?,
-    onCheckUpdates: () -> Unit,
-) {
-    val isChecking = if (isCheckingUpdatesFlow != null) {
-        isCheckingUpdatesFlow.collectAsStateWithLifecycle().value
-    } else {
-        false
-    }
-
-    IconButton(
-        onClick = onCheckUpdates,
-        enabled = !isChecking,
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .testTag("check_updates_button"),
-    ) {
-        if (isChecking) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Outlined.SystemUpdate,
-                contentDescription = stringResource(R.string.action_check_updates),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
 private fun DownloadsBadgeButton(
     activeDownloadCountFlow: StateFlow<Int>,
     downloadsListFlow: StateFlow<List<DownloadItemState>>,
     onOpenDownloads: () -> Unit,
 ) {
+    val glass = LocalLiquidGlassColors.current
+    val colorScheme = MaterialTheme.colorScheme
     val activeDownloadCount by activeDownloadCountFlow.collectAsStateWithLifecycle()
     val totalDownloadCount by remember(downloadsListFlow) {
         downloadsListFlow.map { it.size }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = downloadsListFlow.value.size)
 
-    FilledTonalIconButton(
+    IconButton(
         onClick = onOpenDownloads,
         modifier = Modifier
             .minimumInteractiveComponentSize()
@@ -206,25 +249,46 @@ private fun DownloadsBadgeButton(
             badge = {
                 if (activeDownloadCount > 0) {
                     Badge(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        containerColor = colorScheme.primary,
+                        contentColor = colorScheme.onPrimary,
                     ) {
                         Text(activeDownloadCount.toString())
                     }
                 } else if (totalDownloadCount > 0) {
                     Badge(
-                        containerColor = MaterialTheme.colorScheme.tertiary,
-                        contentColor = MaterialTheme.colorScheme.onTertiary,
+                        containerColor = colorScheme.tertiary,
+                        contentColor = colorScheme.onTertiary,
                     ) {
                         Text(totalDownloadCount.toString())
                     }
                 }
             },
         ) {
-            Icon(
-                imageVector = Icons.Filled.Download,
-                contentDescription = stringResource(R.string.downloads_drawer_title),
-            )
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .liquidGlassSurface(
+                        shape = CircleShape,
+                        containerColor = if (activeDownloadCount > 0) {
+                            colorScheme.primaryContainer.copy(alpha = 0.82f)
+                        } else {
+                            glass.glassSurfaceSubtle
+                        },
+                        borderWidth = 0.85.dp,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Download,
+                    contentDescription = stringResource(R.string.downloads_drawer_title),
+                    tint = if (activeDownloadCount > 0) {
+                        colorScheme.onPrimaryContainer
+                    } else {
+                        colorScheme.onSurface
+                    },
+                    modifier = Modifier.size(19.dp),
+                )
+            }
         }
     }
 }
@@ -237,110 +301,130 @@ fun DeviceSpecsBanner(
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val semanticColors = LocalReleaseColors.current
+    val glass = LocalLiquidGlassColors.current
+    val colorScheme = MaterialTheme.colorScheme
     val deviceDescription = stringResource(R.string.cd_device_chip)
     val cardShape = MaterialTheme.shapes.medium
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, cardShape)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+            .liquidGlassSurface(
+                shape = cardShape,
+                containerColor = glass.glassSurface,
+                borderWidth = 1.dp,
+            )
             .clickable { expanded = !expanded }
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .semantics { contentDescription = deviceDescription }
             .testTag("device_profile_banner"),
     ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(IconBoxShape)
+                    .background(semanticColors.recommendedContainer.copy(alpha = 0.82f))
+                    .border(
+                        width = 0.75.dp,
+                        color = semanticColors.recommendedAccent.copy(alpha = 0.35f),
+                        shape = IconBoxShape,
+                    )
+                    .padding(8.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(IconBoxShape)
-                        .background(semanticColors.recommendedContainer)
-                        .padding(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.PhoneAndroid,
-                        contentDescription = null,
-                        tint = semanticColors.recommendedAccent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.this_device_title) + " • " + deviceProfile.deviceModel,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = deviceProfile.summaryLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = MonoFontFamily,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
                 Icon(
-                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    contentDescription = if (expanded) "Collapse device specs" else "Expand device specs",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    imageVector = Icons.Outlined.PhoneAndroid,
+                    contentDescription = null,
+                    tint = semanticColors.recommendedAccent,
+                    modifier = Modifier.size(18.dp),
                 )
             }
 
-            if (expanded) {
-                Column(
-                    modifier = Modifier.padding(top = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Memory,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "Supported CPU ABIs (priority order):",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.this_device_title) + " • " + deviceProfile.deviceModel,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = deviceProfile.summaryLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = MonoFontFamily,
+                    color = colorScheme.onSurfaceVariant,
+                )
+            }
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        deviceProfile.supportedAbis.forEachIndexed { idx, abi ->
-                            val bgColor = if (idx == 0) {
-                                semanticColors.recommendedContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
-                            }
-                            val textColor = if (idx == 0) {
-                                semanticColors.onRecommendedContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            Text(
-                                text = if (idx == 0) "$abi (Primary)" else abi,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = MonoFontFamily,
-                                color = textColor,
-                                modifier = Modifier
-                                    .background(bgColor, ChipPillShape)
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                            )
+            Icon(
+                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = if (expanded) "Collapse device specs" else "Expand device specs",
+                tint = colorScheme.onSurfaceVariant,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            Column(
+                modifier = Modifier.padding(top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Memory,
+                        contentDescription = null,
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Supported CPU ABIs (priority order):",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    deviceProfile.supportedAbis.forEachIndexed { idx, abi ->
+                        val bgColor = if (idx == 0) {
+                            semanticColors.recommendedContainer.copy(alpha = 0.85f)
+                        } else {
+                            glass.glassSurfaceSubtle
                         }
+                        val textColor = if (idx == 0) {
+                            semanticColors.onRecommendedContainer
+                        } else {
+                            colorScheme.onSurfaceVariant
+                        }
+                        val rimColor = if (idx == 0) {
+                            semanticColors.recommendedAccent.copy(alpha = 0.42f)
+                        } else {
+                            glass.specularRimMid
+                        }
+                        Text(
+                            text = if (idx == 0) "$abi (Primary)" else abi,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = MonoFontFamily,
+                            color = textColor,
+                            modifier = Modifier
+                                .background(bgColor, ChipPillShape)
+                                .border(0.75.dp, rimColor, ChipPillShape)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
                     }
                 }
             }
+        }
     }
 }
 
@@ -355,6 +439,8 @@ fun RepoAnalyzerInputCard(
     onAnalyzeClicked: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val glass = LocalLiquidGlassColors.current
+    val colorScheme = MaterialTheme.colorScheme
     val cardShape = MaterialTheme.shapes.large
     val fieldShape = MaterialTheme.shapes.medium
     val labelText = stringResource(R.string.repo_input_label)
@@ -364,7 +450,6 @@ fun RepoAnalyzerInputCard(
     val textFieldState = rememberTextFieldState(initialText = urlInputFlow.value)
     val interactionSource = remember { MutableInteractionSource() }
 
-    // Sync typed edits back to ViewModel asynchronously without forcing card recomposition
     LaunchedEffect(textFieldState, onUrlInputChanged) {
         snapshotFlow { textFieldState.text.toString() }
             .distinctUntilChanged()
@@ -373,7 +458,6 @@ fun RepoAnalyzerInputCard(
             }
     }
 
-    // Apply external updates (Paste, Clear, Example Chip, canonical URL) to TextFieldState
     LaunchedEffect(urlInputFlow, textFieldState) {
         urlInputFlow.collect { externalValue ->
             if (textFieldState.text.toString() != externalValue) {
@@ -396,9 +480,14 @@ fun RepoAnalyzerInputCard(
         }
     }
 
-    val colors = OutlinedTextFieldDefaults.colors()
+    val colors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = glass.glassSurfaceSubtle,
+        unfocusedContainerColor = glass.glassSurfaceSubtle,
+        focusedBorderColor = colorScheme.primary,
+        unfocusedBorderColor = colorScheme.outline.copy(alpha = 0.55f),
+    )
     val textStyle = MaterialTheme.typography.bodyLarge.copy(
-        color = MaterialTheme.colorScheme.onSurface,
+        color = colorScheme.onSurface,
     )
     val keyboardOptions = remember {
         KeyboardOptions(
@@ -410,8 +499,11 @@ fun RepoAnalyzerInputCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, cardShape)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+            .liquidGlassSurface(
+                shape = cardShape,
+                containerColor = glass.glassSurfaceElevated,
+                borderWidth = 1.dp,
+            )
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -432,7 +524,7 @@ fun RepoAnalyzerInputCard(
                     submitCurrentInput()
                 }
             },
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            cursorBrush = SolidColor(colorScheme.primary),
             interactionSource = interactionSource,
             decorator = { innerTextField ->
                 val hasText by remember(textFieldState) {
@@ -464,7 +556,7 @@ fun RepoAnalyzerInputCard(
                         Icon(
                             imageVector = Icons.Filled.Search,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = colorScheme.primary,
                         )
                     },
                     trailingIcon = {
@@ -511,27 +603,47 @@ private fun RepoInputActionsRow(
     onAnalyzeClicked: () -> Unit,
 ) {
     val isLoading by isLoadingFlow.collectAsStateWithLifecycle()
+    val glass = LocalLiquidGlassColors.current
+    val colorScheme = MaterialTheme.colorScheme
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AssistChip(
-            onClick = onPasteClicked,
-            enabled = !isLoading,
+        Row(
             modifier = Modifier
                 .minimumInteractiveComponentSize()
-                .testTag("paste_url_button"),
-            label = { Text(stringResource(R.string.action_paste)) },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Filled.ContentPaste,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                .defaultMinSize(minHeight = 40.dp)
+                .liquidGlassSurface(
+                    shape = ChipPillShape,
+                    containerColor = glass.glassSurfaceSubtle,
+                    borderWidth = 0.85.dp,
                 )
-            },
-        )
+                .clickable(
+                    enabled = !isLoading,
+                    role = Role.Button,
+                    onClick = onPasteClicked,
+                )
+                .padding(horizontal = 14.dp, vertical = 9.dp)
+                .testTag("paste_url_button"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.ContentPaste,
+                contentDescription = null,
+                tint = colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(R.string.action_paste),
+                style = MaterialTheme.typography.labelLarge,
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
 
         Spacer(modifier = Modifier.weight(1f))
 
@@ -542,23 +654,35 @@ private fun RepoInputActionsRow(
                 .height(48.dp)
                 .testTag("analyze_button"),
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-            shape = MaterialTheme.shapes.medium,
+            shape = ChipPillShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colorScheme.primary,
+                contentColor = colorScheme.onPrimary,
+            ),
+            elevation = ButtonDefaults.buttonElevation(
+                defaultElevation = 3.dp,
+                pressedElevation = 1.dp,
+            ),
         ) {
             if (isLoading) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = colorScheme.onPrimary,
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.action_analyzing),
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             } else {
                 Text(
                     text = stringResource(R.string.action_analyze),
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

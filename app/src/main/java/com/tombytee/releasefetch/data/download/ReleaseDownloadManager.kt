@@ -35,6 +35,8 @@ interface DownloadController {
         releaseTag: String,
     ): Result<Long> = startDownload(asset, repoFullName)
     fun cancelDownload(assetId: Long) {}
+    fun retryDownload(assetId: Long): Result<Long> =
+        Result.failure(IllegalStateException("Retry unavailable for this download."))
     fun openSystemDownloads(): Boolean
     fun dismissDownloadRecord(assetId: Long)
     fun canRequestPackageInstalls(): Boolean = true
@@ -140,6 +142,9 @@ class ReleaseDownloadManager(
                 status = DownloadStatus.QUEUED,
                 progressPercent = 0,
                 isIndeterminate = asset.sizeBytes <= 0L,
+                downloadUrl = url,
+                releaseId = releaseId,
+                releaseTag = releaseTag,
             )
             DownloadStateStore.upsert(queuedState)
 
@@ -182,6 +187,51 @@ class ReleaseDownloadManager(
             }
         }
         DownloadStateStore.remove(assetId)
+    }
+
+    override fun retryDownload(assetId: Long): Result<Long> {
+        val existing = DownloadStateStore.get(assetId)
+            ?: return Result.failure(IllegalStateException("Download record not found."))
+        val url = existing.downloadUrl?.trim().orEmpty()
+        if (!url.startsWith("https://", ignoreCase = true) &&
+            !url.startsWith("http://", ignoreCase = true)
+        ) {
+            return Result.failure(IllegalArgumentException("Download URL unavailable. Retry from the release list."))
+        }
+        return try {
+            val downloadId = DownloadStateStore.nextDownloadId()
+            val queuedState = existing.copy(
+                downloadId = downloadId,
+                downloadedBytes = 0L,
+                status = DownloadStatus.QUEUED,
+                progressPercent = 0,
+                errorMessage = null,
+                isIndeterminate = existing.totalBytes <= 0L,
+                bytesPerSecond = 0L,
+            )
+            DownloadStateStore.upsert(queuedState)
+            val serviceIntent = ReleaseDownloadService.createStartIntent(
+                context = appContext,
+                downloadId = downloadId,
+                assetId = existing.assetId,
+                fileName = existing.fileName,
+                downloadUrl = url,
+                repoFullName = existing.repoFullName,
+                totalBytes = existing.totalBytes,
+                releaseId = existing.releaseId,
+                releaseTag = existing.releaseTag,
+            )
+            ContextCompat.startForegroundService(appContext, serviceIntent)
+            Result.success(downloadId)
+        } catch (e: Exception) {
+            DownloadStateStore.update(assetId) { current ->
+                current.copy(
+                    status = DownloadStatus.FAILED,
+                    errorMessage = e.localizedMessage ?: "Unable to restart download service.",
+                )
+            }
+            Result.failure(e)
+        }
     }
 
     override fun openSystemDownloads(): Boolean {

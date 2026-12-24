@@ -167,4 +167,7 @@ data class DownloadItemState(
     val errorMessage: String? = null,
     val isIndeterminate: Boolean = false,
     val bytesPerSecond: Long = 0L,
+    val downloadUrl: String? = null,
+    val releaseId: Long = 0L,
+    val releaseTag: String = "",
 )

@@ -16,8 +16,15 @@ import com.tombytee.releasefetch.domain.ClassifiedAsset
 import com.tombytee.releasefetch.domain.DeviceProfile
 import com.tombytee.releasefetch.domain.DownloadItemState
 import com.tombytee.releasefetch.domain.DownloadStatus
+import com.tombytee.releasefetch.domain.PlatformCategory
+import com.tombytee.releasefetch.domain.RawRelease
+import com.tombytee.releasefetch.domain.RawReleaseAsset
+import com.tombytee.releasefetch.domain.AnalyzedRepository
 import com.tombytee.releasefetch.domain.RepoIdentifier
+import com.tombytee.releasefetch.ui.AnalysisState
 import com.tombytee.releasefetch.ui.ReleaseAnalyzerViewModel
+import com.tombytee.releasefetch.ui.components.DashboardListRow
+import com.tombytee.releasefetch.ui.components.buildDashboardRows
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -258,6 +265,112 @@ class ReleaseAnalyzerViewModelLibraryTest {
         collectors.cancelAll()
     }
 
+    @Test
+    fun `retryFailedDownload restarts download and clearFailedDownloads removes failed entries`() = runTest(testDispatcher) {
+        val controller = FakeDownloadController()
+        val viewModel = createViewModel(controller)
+        val collectors = startLibraryCollectors(viewModel)
+
+        controller.emitDownloads(
+            mapOf(
+                31L to DownloadItemState(
+                    downloadId = 3L,
+                    assetId = 31L,
+                    fileName = "app-universal.apk",
+                    repoFullName = "acme/app",
+                    totalBytes = 8_000_000L,
+                    downloadedBytes = 1_200_000L,
+                    status = DownloadStatus.FAILED,
+                    progressPercent = 15,
+                    errorMessage = "Connection timed out",
+                    downloadUrl = "https://github.com/acme/app/releases/download/v1.0/app-universal.apk",
+                ),
+                32L to DownloadItemState(
+                    downloadId = 4L,
+                    assetId = 32L,
+                    fileName = "other-failed.apk",
+                    repoFullName = "acme/app",
+                    totalBytes = 5_000_000L,
+                    downloadedBytes = 0L,
+                    status = DownloadStatus.FAILED,
+                    progressPercent = 0,
+                    errorMessage = "HTTP 404",
+                ),
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals(2, viewModel.failedDownloadsList.value.size)
+
+        viewModel.retryDownload(31L)
+        advanceUntilIdle()
+        assertEquals(listOf(31L), controller.retriedAssetIds)
+        assertEquals(listOf(32L), viewModel.failedDownloadsList.value.map { it.assetId })
+
+        viewModel.clearFailedDownloads()
+        advanceUntilIdle()
+        assertTrue(viewModel.failedDownloadsList.value.isEmpty())
+
+        collectors.cancelAll()
+    }
+
+    @Test
+    fun `asset search query filters release rows by filename or architecture`() = runTest(testDispatcher) {
+        val rawRelease = RawRelease(
+            id = 500L,
+            tagName = "v2.0",
+            name = "v2.0",
+            publishedAt = "2026-12-01T00:00:00Z",
+            isPrerelease = false,
+            body = "Changelog",
+            assets = listOf(
+                RawReleaseAsset(1L, "app-arm64-v8a.apk", "https://example.com/1.apk", 10_000L, 5, null),
+                RawReleaseAsset(2L, "app-armeabi-v7a.apk", "https://example.com/2.apk", 9_000L, 4, null),
+                RawReleaseAsset(3L, "desktop-win64.exe", "https://example.com/3.exe", 20_000L, 3, null),
+                RawReleaseAsset(4L, "desktop-linux.AppImage", "https://example.com/4.AppImage", 22_000L, 2, null),
+            ),
+        )
+        val identifier = RepoIdentifier("acme", "multi")
+        val dataSource = object : ReleaseAnalyzerDataSource {
+            override suspend fun analyzeRepository(
+                identifier: RepoIdentifier,
+                deviceProfile: DeviceProfile,
+            ): ReleaseFetchOutcome {
+                val repo = AnalyzedRepository(
+                    identifier = identifier,
+                    canonicalFullName = identifier.fullName,
+                    ownerAvatarUrl = null,
+                    rawReleases = listOf(rawRelease),
+                    classifiedCache = emptyMap(),
+                )
+                return ReleaseFetchOutcome.Success(repo)
+            }
+        }
+        val viewModel = ReleaseAnalyzerViewModel(
+            releaseRepository = dataSource,
+            historyRepository = RepoHistoryRepository(FakeSavedRepoDao),
+            downloadController = FakeDownloadController(),
+            deviceProfile = DeviceProfile("arm64-v8a", listOf("arm64-v8a"), "15", 35, "Test"),
+        )
+
+        viewModel.analyzeRepository("acme/multi")
+        advanceUntilIdle()
+
+        val initial = viewModel.analysisState.value as AnalysisState.Ready
+        assertEquals(4, initial.activeRelease.assets.size)
+
+        viewModel.onAssetSearchQueryChanged("win64")
+        val afterSearch = viewModel.analysisState.value as AnalysisState.Ready
+        assertEquals("win64", afterSearch.assetSearchQuery)
+        val filteredRows = buildDashboardRows(
+            release = afterSearch.activeRelease,
+            selectedPlatform = afterSearch.selectedPlatform,
+            visibleAssetLimit = afterSearch.visibleAssetLimit,
+            assetSearchQuery = afterSearch.assetSearchQuery,
+        )
+        val assetItems = filteredRows.filterIsInstance<DashboardListRow.AssetItem>()
+        assertEquals(listOf("desktop-win64.exe"), assetItems.map { it.asset.name })
+    }
+
     private fun TestScope.awaitFiltered(
         viewModel: ReleaseAnalyzerViewModel,
         predicate: (List<ScannedApkFile>) -> Boolean,
@@ -316,6 +429,7 @@ class ReleaseAnalyzerViewModelLibraryTest {
         override val libraryScanState: StateFlow<FolderScanResult> = _libraryScanState.asStateFlow()
 
         val cancelledAssetIds = mutableListOf<Long>()
+        val retriedAssetIds = mutableListOf<Long>()
 
         fun emitDownloads(items: Map<Long, DownloadItemState>) {
             _downloadsByAssetId.value = items
@@ -328,6 +442,20 @@ class ReleaseAnalyzerViewModelLibraryTest {
         override fun cancelDownload(assetId: Long) {
             cancelledAssetIds += assetId
             _downloadsByAssetId.value = _downloadsByAssetId.value - assetId
+        }
+
+        override fun retryDownload(assetId: Long): Result<Long> {
+            retriedAssetIds += assetId
+            val existing = _downloadsByAssetId.value[assetId]
+                ?: return Result.failure(IllegalStateException("Missing"))
+            _downloadsByAssetId.value = _downloadsByAssetId.value + (
+                assetId to existing.copy(
+                    status = DownloadStatus.QUEUED,
+                    errorMessage = null,
+                    progressPercent = 0,
+                )
+            )
+            return Result.success(existing.downloadId + 1L)
         }
 
         override fun openSystemDownloads(): Boolean = true

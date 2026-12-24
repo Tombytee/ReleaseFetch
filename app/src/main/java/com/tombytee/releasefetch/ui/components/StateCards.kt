@@ -40,23 +40,22 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.tombytee.releasefetch.R
+import com.tombytee.releasefetch.ui.theme.LocalLiquidGlassColors
 import com.tombytee.releasefetch.ui.theme.MonoFontFamily
+import com.tombytee.releasefetch.ui.theme.liquidGlassSurface
 
-private val SkeletonPillShape = RoundedCornerShape(6.dp)
+private val SkeletonPillShape = RoundedCornerShape(999.dp)
 private val SkeletonIconShape = RoundedCornerShape(10.dp)
 
-/**
- * Lightweight static tonal skeleton placeholders (zero continuous shimmer overhead)
- * displayed while fetching repository releases.
- */
 @Composable
 fun LoadingAnalysisCard(
     repoFullName: String,
     modifier: Modifier = Modifier,
 ) {
+    val glass = LocalLiquidGlassColors.current
     val cardShape = MaterialTheme.shapes.large
-    val skeletonColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
-    val subtleSkeletonColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    val skeletonColor = glass.glassSurfaceSubtle
+    val subtleSkeletonColor = glass.glassSurfaceSubtle.copy(alpha = 0.6f)
 
     Column(
         modifier = modifier
@@ -67,8 +66,12 @@ fun LoadingAnalysisCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface, cardShape)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+                .liquidGlassSurface(
+                    shape = cardShape,
+                    containerColor = glass.glassSurface,
+                    borderWidth = 1.dp,
+                    shimmer = true,
+                )
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -112,7 +115,6 @@ fun LoadingAnalysisCard(
             }
         }
 
-        // Static tonal skeleton asset rows
         repeat(3) {
             AssetSkeletonCard()
         }
@@ -123,15 +125,20 @@ fun LoadingAnalysisCard(
 fun AssetSkeletonCard(
     modifier: Modifier = Modifier,
 ) {
+    val glass = LocalLiquidGlassColors.current
     val cardShape = MaterialTheme.shapes.medium
-    val skeletonColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-    val subtleSkeletonColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    val skeletonColor = glass.glassSurfaceSubtle
+    val subtleSkeletonColor = glass.glassSurfaceSubtle.copy(alpha = 0.6f)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, cardShape)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+            .liquidGlassSurface(
+                shape = cardShape,
+                containerColor = glass.glassSurface,
+                borderWidth = 1.dp,
+                shimmer = true,
+            )
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -200,6 +207,7 @@ fun NoReleasesStateCard(
     onAnalyzeAnother: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val glass = LocalLiquidGlassColors.current
     val context = LocalContext.current
     val cardShape = MaterialTheme.shapes.large
     val emptyArtRequest = remember(context) {
@@ -213,8 +221,11 @@ fun NoReleasesStateCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, cardShape)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+            .liquidGlassSurface(
+                shape = cardShape,
+                containerColor = glass.glassSurface,
+                borderWidth = 1.dp,
+            )
             .padding(24.dp)
             .testTag("no_releases_card"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -226,7 +237,8 @@ fun NoReleasesStateCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(150.dp)
-                .clip(MaterialTheme.shapes.medium),
+                .clip(MaterialTheme.shapes.medium)
+                .border(0.85.dp, glass.specularRimMid, MaterialTheme.shapes.medium),
             contentScale = ContentScale.Crop,
         )
 
@@ -278,12 +290,17 @@ fun ErrorAnalysisCard(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val glass = LocalLiquidGlassColors.current
     val cardShape = MaterialTheme.shapes.large
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f), cardShape)
-            .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f), cardShape)
+            .liquidGlassSurface(
+                shape = cardShape,
+                containerColor = glass.errorGlassFill,
+                borderWidth = 1.dp,
+                rimColors = listOf(glass.errorRim, glass.specularRimMid, glass.errorRim),
+            )
             .padding(20.dp)
             .testTag("error_state_card"),
         verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,8 +60,11 @@ import com.tombytee.releasefetch.data.update.UpdateLaunchEffect
 import com.tombytee.releasefetch.data.update.UpdateStep
 import com.tombytee.releasefetch.data.update.UpdateSystemGateway
 import com.tombytee.releasefetch.domain.AssetClassifier
+import com.tombytee.releasefetch.ui.theme.GlassAtmosphereBackdrop
+import com.tombytee.releasefetch.ui.theme.LocalLiquidGlassColors
 import com.tombytee.releasefetch.ui.theme.LocalReleaseColors
 import com.tombytee.releasefetch.ui.theme.MonoFontFamily
+import com.tombytee.releasefetch.ui.theme.liquidGlassSurface
 import kotlinx.coroutines.flow.Flow
 
 private val UpdatePillShape = RoundedCornerShape(10.dp)
@@ -119,16 +123,20 @@ fun MandatoryUpdateScreen(
     }
 
     val semanticColors = LocalReleaseColors.current
+    val glass = LocalLiquidGlassColors.current
     val cardShape = MaterialTheme.shapes.large
     val innerShape = MaterialTheme.shapes.medium
 
-    Scaffold(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .testTag("mandatory_update_screen"),
-        contentWindowInsets = WindowInsets.safeDrawing,
-    ) { innerPadding ->
+    Box(modifier = modifier.fillMaxSize()) {
+        GlassAtmosphereBackdrop()
+
+        Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("mandatory_update_screen"),
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets.safeDrawing,
+        ) { innerPadding ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -156,8 +164,11 @@ fun MandatoryUpdateScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface, cardShape)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+                        .liquidGlassSurface(
+                            shape = cardShape,
+                            containerColor = glass.glassSurfaceElevated,
+                            borderWidth = 1.dp,
+                        )
                         .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -205,8 +216,11 @@ fun MandatoryUpdateScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface, innerShape)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, innerShape)
+                        .liquidGlassSurface(
+                            shape = innerShape,
+                            containerColor = glass.glassSurface,
+                            borderWidth = 1.dp,
+                        )
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -269,12 +283,16 @@ fun MandatoryUpdateScreen(
                 } else {
                     Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 140.dp)
                         .weight(1f)
                 }
                 Column(
                     modifier = notesCardModifier
-                        .background(MaterialTheme.colorScheme.surface, cardShape)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+                        .liquidGlassSurface(
+                            shape = cardShape,
+                            containerColor = glass.glassSurface,
+                            borderWidth = 1.dp,
+                        )
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -326,8 +344,11 @@ fun MandatoryUpdateScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface, cardShape)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+                        .liquidGlassSurface(
+                            shape = cardShape,
+                            containerColor = glass.glassSurfaceElevated,
+                            borderWidth = 1.dp,
+                        )
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -689,5 +710,6 @@ fun MandatoryUpdateScreen(
                 }
             }
         }
+    }
     }
 }

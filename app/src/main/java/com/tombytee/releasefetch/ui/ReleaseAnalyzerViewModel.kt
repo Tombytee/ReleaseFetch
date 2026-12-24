@@ -70,6 +70,7 @@ sealed interface AnalysisState {
         val selectedReleaseIndex: Int,
         val activeRelease: ClassifiedRelease,
         val selectedPlatform: PlatformCategory = PlatformCategory.ALL,
+        val assetSearchQuery: String = "",
         val showReleaseNotes: Boolean = false,
         val visibleAssetLimit: Int = INITIAL_ASSET_BATCH,
         val hasMoreAssetsToReveal: Boolean = false,
@@ -390,14 +391,16 @@ class ReleaseAnalyzerViewModel(
         selectedIndex: Int,
         classified: ClassifiedRelease,
         selectedPlatform: PlatformCategory = PlatformCategory.ALL,
+        assetSearchQuery: String = "",
     ) {
-        val totalForPlatform = countAssetsForPlatform(classified, selectedPlatform)
+        val totalForPlatform = countMatchingAssets(classified, selectedPlatform, assetSearchQuery)
         val initialLimit = AnalysisState.INITIAL_ASSET_BATCH.coerceAtMost(totalForPlatform)
         _analysisState.value = AnalysisState.Ready(
             repository = repository,
             selectedReleaseIndex = selectedIndex,
             activeRelease = classified,
             selectedPlatform = selectedPlatform,
+            assetSearchQuery = assetSearchQuery,
             showReleaseNotes = false,
             visibleAssetLimit = initialLimit,
             hasMoreAssetsToReveal = initialLimit < totalForPlatform,
@@ -699,14 +702,18 @@ class ReleaseAnalyzerViewModel(
         val current = _analysisState.value as? AnalysisState.Ready ?: return
         if (!current.hasMoreAssetsToReveal) return
 
-        val totalForPlatform = countAssetsForPlatform(current.activeRelease, current.selectedPlatform)
+        val totalForFilter = countMatchingAssets(
+            current.activeRelease,
+            current.selectedPlatform,
+            current.assetSearchQuery,
+        )
         val nextLimit = (current.visibleAssetLimit + AnalysisState.ASSET_BATCH_STEP)
-            .coerceAtMost(totalForPlatform)
+            .coerceAtMost(totalForFilter)
         if (nextLimit <= current.visibleAssetLimit) return
 
         _analysisState.value = current.copy(
             visibleAssetLimit = nextLimit,
-            hasMoreAssetsToReveal = nextLimit < totalForPlatform,
+            hasMoreAssetsToReveal = nextLimit < totalForFilter,
         )
     }
 
@@ -803,14 +810,22 @@ class ReleaseAnalyzerViewModel(
         }
     }
 
-    private fun countAssetsForPlatform(
+    private fun countMatchingAssets(
         release: ClassifiedRelease,
         platform: PlatformCategory,
+        query: String,
     ): Int {
-        return if (platform == PlatformCategory.ALL) {
-            release.assets.size
+        val baseList = if (platform == PlatformCategory.ALL) {
+            release.assets
         } else {
-            release.groupedAssets[platform]?.size ?: 0
+            release.groupedAssets[platform].orEmpty()
+        }
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return baseList.size
+        return baseList.count { asset ->
+            asset.name.contains(trimmed, ignoreCase = true) ||
+                asset.archLabel?.contains(trimmed, ignoreCase = true) == true ||
+                asset.fileExtension.contains(trimmed, ignoreCase = true)
         }
     }
 
@@ -827,12 +842,32 @@ class ReleaseAnalyzerViewModel(
 
     fun selectPlatform(platform: PlatformCategory) {
         val current = _analysisState.value as? AnalysisState.Ready ?: return
-        val totalForPlatform = countAssetsForPlatform(current.activeRelease, platform)
-        val initialLimit = AnalysisState.INITIAL_ASSET_BATCH.coerceAtMost(totalForPlatform)
+        val totalForFilter = countMatchingAssets(
+            current.activeRelease,
+            platform,
+            current.assetSearchQuery,
+        )
+        val initialLimit = AnalysisState.INITIAL_ASSET_BATCH.coerceAtMost(totalForFilter)
         _analysisState.value = current.copy(
             selectedPlatform = platform,
             visibleAssetLimit = initialLimit,
-            hasMoreAssetsToReveal = initialLimit < totalForPlatform,
+            hasMoreAssetsToReveal = initialLimit < totalForFilter,
+        )
+    }
+
+    fun onAssetSearchQueryChanged(query: String) {
+        val current = _analysisState.value as? AnalysisState.Ready ?: return
+        if (current.assetSearchQuery == query) return
+        val totalForFilter = countMatchingAssets(
+            current.activeRelease,
+            current.selectedPlatform,
+            query,
+        )
+        val initialLimit = AnalysisState.INITIAL_ASSET_BATCH.coerceAtMost(totalForFilter)
+        _analysisState.value = current.copy(
+            assetSearchQuery = query,
+            visibleAssetLimit = initialLimit,
+            hasMoreAssetsToReveal = initialLimit < totalForFilter,
         )
     }
 
@@ -876,6 +911,33 @@ class ReleaseAnalyzerViewModel(
 
     fun cancelDownload(assetId: Long) {
         downloadController.cancelDownload(assetId)
+    }
+
+    fun retryDownload(assetId: Long) {
+        val itemName = downloadsByAssetId.value[assetId]?.fileName
+        downloadController.retryDownload(assetId)
+            .onSuccess {
+                if (!itemName.isNullOrBlank()) {
+                    _snackbarEvents.tryEmit("Retrying $itemName…")
+                }
+            }
+            .onFailure { error ->
+                _snackbarEvents.tryEmit(error.localizedMessage ?: "Failed to retry download.")
+            }
+    }
+
+    fun clearFailedDownloads() {
+        val failedIds = failedDownloadsList.value.map { it.assetId }
+        for (assetId in failedIds) {
+            dismissDownloadRecord(assetId)
+        }
+    }
+
+    fun clearCompletedNonApkDownloads() {
+        val completedIds = completedNonApkDownloads.value.map { it.assetId }
+        for (assetId in completedIds) {
+            dismissDownloadRecord(assetId)
+        }
     }
 
     fun openSystemDownloads() {

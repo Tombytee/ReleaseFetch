@@ -268,8 +268,8 @@ class PerformanceAndPaginationUiTest {
     }
 
     @Test
-    fun `release version metadata remains intact at 1_7 code 7`() {
-        assertEquals("1.7", BuildConfig.VERSION_NAME)
-        assertEquals(7, BuildConfig.VERSION_CODE)
+    fun `release version metadata remains intact at 1_8 code 8`() {
+        assertEquals("1.8", BuildConfig.VERSION_NAME)
+        assertEquals(8, BuildConfig.VERSION_CODE)
     }
 }

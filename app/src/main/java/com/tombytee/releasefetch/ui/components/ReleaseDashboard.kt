@@ -26,12 +26,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.LaptopMac
 import androidx.compose.material.icons.filled.PhoneIphone
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WarningAmber
@@ -54,6 +57,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -88,13 +93,15 @@ import com.tombytee.releasefetch.domain.DownloadStatus
 import com.tombytee.releasefetch.domain.PlatformCategory
 import com.tombytee.releasefetch.domain.ReleaseVersionSummary
 import com.tombytee.releasefetch.ui.AnalysisState
+import com.tombytee.releasefetch.ui.theme.LocalLiquidGlassColors
 import com.tombytee.releasefetch.ui.theme.LocalReleaseColors
 import com.tombytee.releasefetch.ui.theme.MonoFontFamily
+import com.tombytee.releasefetch.ui.theme.liquidGlassSurface
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-private val PillShape = RoundedCornerShape(6.dp)
+private val PillShape = RoundedCornerShape(999.dp)
 private val VerifiedBadgeShape = RoundedCornerShape(999.dp)
-private val AssetIconShape = RoundedCornerShape(10.dp)
+private val AssetIconShape = RoundedCornerShape(12.dp)
 
 @Immutable
 sealed interface DashboardListRow {
@@ -118,27 +125,41 @@ sealed interface DashboardListRow {
     ) : DashboardListRow
 }
 
+private fun ClassifiedAsset.matchesSearchQuery(trimmedQuery: String): Boolean {
+    if (trimmedQuery.isEmpty()) return true
+    return name.contains(trimmedQuery, ignoreCase = true) ||
+        archLabel?.contains(trimmedQuery, ignoreCase = true) == true ||
+        fileExtension.contains(trimmedQuery, ignoreCase = true)
+}
+
 fun buildDashboardRows(
     release: ClassifiedRelease,
     selectedPlatform: PlatformCategory,
     visibleAssetLimit: Int,
+    assetSearchQuery: String = "",
 ): List<DashboardListRow> {
     if (release.assets.isEmpty() || visibleAssetLimit <= 0) return emptyList()
+    val trimmedQuery = assetSearchQuery.trim()
     val rows = ArrayList<DashboardListRow>(visibleAssetLimit + release.groupedAssets.size)
     if (selectedPlatform == PlatformCategory.ALL) {
         var remaining = visibleAssetLimit
         for ((platform, assetsInPlatform) in release.groupedAssets) {
             if (remaining <= 0) break
-            val countToTake = assetsInPlatform.size.coerceAtMost(remaining)
+            val matching = if (trimmedQuery.isEmpty()) {
+                assetsInPlatform
+            } else {
+                assetsInPlatform.filter { it.matchesSearchQuery(trimmedQuery) }
+            }
+            val countToTake = matching.size.coerceAtMost(remaining)
             if (countToTake <= 0) continue
             remaining -= countToTake
             rows += DashboardListRow.PlatformHeader(
                 platform = platform,
-                count = assetsInPlatform.size,
+                count = matching.size,
                 key = "section_${release.id}_${platform.name}",
             )
             for (i in 0 until countToTake) {
-                val asset = assetsInPlatform[i]
+                val asset = matching[i]
                 rows += DashboardListRow.AssetItem(
                     asset = asset,
                     key = "asset_${release.id}_${asset.id}",
@@ -147,7 +168,12 @@ fun buildDashboardRows(
             }
         }
     } else {
-        val filteredAssets = release.groupedAssets[selectedPlatform].orEmpty()
+        val baseAssets = release.groupedAssets[selectedPlatform].orEmpty()
+        val filteredAssets = if (trimmedQuery.isEmpty()) {
+            baseAssets
+        } else {
+            baseAssets.filter { it.matchesSearchQuery(trimmedQuery) }
+        }
         val countToTake = filteredAssets.size.coerceAtMost(visibleAssetLimit)
         for (i in 0 until countToTake) {
             val asset = filteredAssets[i]
@@ -198,6 +224,9 @@ fun LazyListScope.releaseDashboardItems(
     onRevealMoreAssets: () -> Unit,
     onCancelDownload: (Long) -> Unit,
     onInstallApk: (Long) -> Unit = {},
+    onAssetSearchQueryChanged: (String) -> Unit = {},
+    onCopyReleaseNotes: (String) -> Unit = {},
+    onOpenReleaseOnGitHub: (String) -> Unit = {},
 ) {
     val repository = state.repository
     val release = state.activeRelease
@@ -218,6 +247,11 @@ fun LazyListScope.releaseDashboardItems(
             onLoadMoreReleases = onLoadMoreReleases,
             onTogglePin = { onTogglePin(repoFullName, isPinned) },
             onToggleReleaseNotes = onToggleReleaseNotes,
+            onCopyReleaseNotes = { onCopyReleaseNotes(release.releaseNotes) },
+            onOpenReleaseOnGitHub = {
+                val encodedTag = android.net.Uri.encode(release.tagName)
+                onOpenReleaseOnGitHub("${repository.identifier.htmlUrl}/releases/tag/$encodedTag")
+            },
         )
     }
 
@@ -249,13 +283,18 @@ fun LazyListScope.releaseDashboardItems(
     if (release.assets.isEmpty()) {
         item(key = "empty_assets_${release.id}", contentType = "empty_assets") {
             val emptyShape = MaterialTheme.shapes.medium
+            val glass = LocalLiquidGlassColors.current
             Text(
                 text = stringResource(R.string.no_assets_in_release),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant, emptyShape)
+                    .liquidGlassSurface(
+                        shape = emptyShape,
+                        containerColor = glass.glassSurface,
+                        borderWidth = 1.dp,
+                    )
                     .padding(16.dp),
             )
         }
@@ -270,30 +309,48 @@ fun LazyListScope.releaseDashboardItems(
         )
     }
 
-    items(
-        items = dashboardRows,
-        key = { it.key },
-        contentType = { it.contentType },
-    ) { row ->
-        when (row) {
-            is DashboardListRow.PlatformHeader -> {
-                PlatformSectionHeader(
-                    platform = row.platform,
-                    count = row.count,
-                )
-            }
+    if (release.assets.size >= 4 || state.assetSearchQuery.isNotEmpty()) {
+        item(key = "asset_search_bar", contentType = "asset_search_bar") {
+            ReleaseAssetSearchBar(
+                query = state.assetSearchQuery,
+                onQueryChanged = onAssetSearchQueryChanged,
+            )
+        }
+    }
 
-            is DashboardListRow.AssetItem -> {
-                AssetDownloadCard(
-                    asset = row.asset,
-                    repoFullName = repoFullName,
-                    downloadLookup = downloadLookup,
-                    apkExistsLookup = apkExistsLookup,
-                    onDownloadAsset = onDownloadAsset,
-                    onOpenSystemDownloads = onOpenSystemDownloads,
-                    onCancelDownload = onCancelDownload,
-                    onInstallApk = onInstallApk,
-                )
+    if (dashboardRows.isEmpty() && state.assetSearchQuery.isNotBlank()) {
+        item(key = "empty_asset_search", contentType = "empty_asset_search") {
+            EmptyReleaseAssetSearchCard(
+                query = state.assetSearchQuery,
+                onClearSearch = { onAssetSearchQueryChanged("") },
+            )
+        }
+    } else {
+        items(
+            items = dashboardRows,
+            key = { it.key },
+            contentType = { it.contentType },
+        ) { row ->
+            when (row) {
+                is DashboardListRow.PlatformHeader -> {
+                    PlatformSectionHeader(
+                        platform = row.platform,
+                        count = row.count,
+                    )
+                }
+
+                is DashboardListRow.AssetItem -> {
+                    AssetDownloadCard(
+                        asset = row.asset,
+                        repoFullName = repoFullName,
+                        downloadLookup = downloadLookup,
+                        apkExistsLookup = apkExistsLookup,
+                        onDownloadAsset = onDownloadAsset,
+                        onOpenSystemDownloads = onOpenSystemDownloads,
+                        onCancelDownload = onCancelDownload,
+                        onInstallApk = onInstallApk,
+                    )
+                }
             }
         }
     }
@@ -323,6 +380,7 @@ private fun FolderAccessPermissionCard(
     onDismiss: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val glass = LocalLiquidGlassColors.current
     val cardShape = MaterialTheme.shapes.large
     val bodyRes = when (kind) {
         FolderPermissionKind.SCOPED_SAF_FOLDER -> R.string.folder_access_prompt_scoped_body
@@ -332,8 +390,11 @@ private fun FolderAccessPermissionCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colorScheme.secondaryContainer.copy(alpha = 0.65f), cardShape)
-            .border(1.dp, colorScheme.outlineVariant, cardShape)
+            .liquidGlassSurface(
+                shape = cardShape,
+                containerColor = glass.glassSurfaceElevated,
+                borderWidth = 1.dp,
+            )
             .padding(16.dp)
             .testTag("folder_access_prompt_card"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -345,20 +406,20 @@ private fun FolderAccessPermissionCard(
             Icon(
                 imageVector = Icons.Filled.FolderOpen,
                 contentDescription = null,
-                tint = colorScheme.onSecondaryContainer,
+                tint = colorScheme.primary,
                 modifier = Modifier.size(22.dp),
             )
             Text(
                 text = stringResource(R.string.folder_access_prompt_title),
                 style = MaterialTheme.typography.titleSmall,
-                color = colorScheme.onSecondaryContainer,
+                color = colorScheme.onSurface,
             )
         }
 
         Text(
             text = stringResource(bodyRes),
             style = MaterialTheme.typography.bodySmall,
-            color = colorScheme.onSecondaryContainer,
+            color = colorScheme.onSurfaceVariant,
         )
 
         Row(
@@ -403,23 +464,29 @@ private fun RepoReleaseHeaderCard(
     onLoadMoreReleases: () -> Unit,
     onTogglePin: () -> Unit,
     onToggleReleaseNotes: () -> Unit,
+    onCopyReleaseNotes: () -> Unit,
+    onOpenReleaseOnGitHub: () -> Unit,
 ) {
     var versionSheetOpen by remember { mutableStateOf(false) }
+    val glass = LocalLiquidGlassColors.current
     val cardShape = MaterialTheme.shapes.large
     val canSwitchVersions = versionSummaries.size > 1 || hasMoreReleases
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, cardShape)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+            .liquidGlassSurface(
+                shape = cardShape,
+                containerColor = glass.glassSurfaceElevated,
+                borderWidth = 1.dp,
+            )
             .padding(16.dp)
             .testTag("release_header_card"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             RepoAvatar(avatarUrl = avatarUrl, ownerName = owner, sizeDp = 44)
             Column(modifier = Modifier.weight(1f)) {
@@ -434,6 +501,19 @@ private fun RepoReleaseHeaderCard(
                     text = "Published ${currentRelease.publishedDateLabel} • ${currentRelease.assets.size} file${if (currentRelease.assets.size == 1) "" else "s"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            IconButton(
+                onClick = onOpenReleaseOnGitHub,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("open_release_github_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = "Open release on GitHub",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -527,12 +607,48 @@ private fun RepoReleaseHeaderCard(
         }
 
         if (showReleaseNotes && currentRelease.releaseNotes.isNotBlank()) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small)
+                    .liquidGlassSurface(
+                        shape = MaterialTheme.shapes.medium,
+                        containerColor = glass.glassSurfaceSubtle,
+                        borderWidth = 0.85.dp,
+                        topSheen = false,
+                    )
                     .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.release_notes_show),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(
+                        onClick = onCopyReleaseNotes,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("copy_release_notes_button"),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Copy",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
                 MarkdownText(
                     markdown = currentRelease.releaseNotes,
                     isCompact = true,
@@ -601,7 +717,13 @@ private fun VersionPickerSheet(
             }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val glass = LocalLiquidGlassColors.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = glass.glassSheetContainer,
+        scrimColor = glass.scrimColor,
+        tonalElevation = 0.dp,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -630,21 +752,29 @@ private fun VersionPickerSheet(
                     val isSelected = idx == selectedIndex
                     val rowShape = MaterialTheme.shapes.medium
                     val bgColor = if (isSelected) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
                     } else {
-                        MaterialTheme.colorScheme.surface
+                        glass.nestedCardSurface
                     }
-                    val borderColor = if (isSelected) {
-                        MaterialTheme.colorScheme.primary
+                    val rimColors = if (isSelected) {
+                        listOf(
+                            MaterialTheme.colorScheme.primary,
+                            glass.specularRimStart,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                        )
                     } else {
-                        MaterialTheme.colorScheme.outlineVariant
+                        null
                     }
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(bgColor, rowShape)
-                            .border(1.dp, borderColor, rowShape)
+                            .liquidGlassSurface(
+                                shape = rowShape,
+                                containerColor = bgColor,
+                                borderWidth = if (isSelected) 1.25.dp else 0.85.dp,
+                                rimColors = rimColors,
+                            )
                             .clickable { onSelectReleaseIndex(idx) }
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                             .testTag("version_option_${item.tagName}"),
@@ -724,12 +854,13 @@ private fun RecommendedDeviceAssetCard(
     onInstallApk: (Long) -> Unit,
 ) {
     val semanticColors = LocalReleaseColors.current
+    val glass = LocalLiquidGlassColors.current
     val cardShape = MaterialTheme.shapes.large
-    val heroBrush = remember(semanticColors) {
+    val heroBrush = remember(glass) {
         Brush.linearGradient(
             colors = listOf(
-                semanticColors.heroGradientStart,
-                semanticColors.heroGradientEnd,
+                glass.recommendedGlassStart,
+                glass.recommendedGlassEnd,
             ),
         )
     }
@@ -740,8 +871,17 @@ private fun RecommendedDeviceAssetCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(heroBrush, cardShape)
-            .border(1.5.dp, semanticColors.recommendedAccent.copy(alpha = 0.6f), cardShape)
+            .liquidGlassSurface(
+                shape = cardShape,
+                backgroundBrush = heroBrush,
+                borderWidth = 1.25.dp,
+                rimColors = listOf(
+                    glass.recommendedRimStart,
+                    semanticColors.recommendedAccent.copy(alpha = 0.48f),
+                    glass.recommendedRimEnd,
+                ),
+                shimmer = true,
+            )
             .padding(18.dp)
             .testTag("recommended_asset_card"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -774,7 +914,7 @@ private fun RecommendedDeviceAssetCard(
             asset.archLabel?.let { arch ->
                 TagPill(
                     text = arch,
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                    containerColor = glass.glassSurfaceElevated,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 )
             }
@@ -810,6 +950,87 @@ private fun RecommendedDeviceAssetCard(
     }
 }
 
+@Composable
+private fun ReleaseAssetSearchBar(
+    query: String,
+    onQueryChanged: (String) -> Unit,
+) {
+    val glass = LocalLiquidGlassColors.current
+    val colorScheme = MaterialTheme.colorScheme
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChanged,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("release_asset_search_input"),
+        placeholder = { Text("Filter release files by name or ABI…") },
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Filled.Search,
+                contentDescription = null,
+                tint = colorScheme.primary,
+            )
+        },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(
+                    onClick = { onQueryChanged("") },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("clear_asset_search_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Clear asset filter",
+                    )
+                }
+            }
+        },
+        singleLine = true,
+        shape = MaterialTheme.shapes.medium,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = glass.glassSurface,
+            unfocusedContainerColor = glass.glassSurface,
+            focusedBorderColor = colorScheme.primary,
+            unfocusedBorderColor = colorScheme.outline.copy(alpha = 0.5f),
+        ),
+    )
+}
+
+@Composable
+private fun EmptyReleaseAssetSearchCard(
+    query: String,
+    onClearSearch: () -> Unit,
+) {
+    val glass = LocalLiquidGlassColors.current
+    val cardShape = MaterialTheme.shapes.medium
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlassSurface(
+                shape = cardShape,
+                containerColor = glass.glassSurface,
+                borderWidth = 1.dp,
+            )
+            .padding(20.dp)
+            .testTag("empty_asset_search_card"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "No release files match “${query.trim()}”",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        TextButton(
+            onClick = onClearSearch,
+            modifier = Modifier.minimumInteractiveComponentSize(),
+        ) {
+            Text("Clear Filter")
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlatformFilterBar(
@@ -817,6 +1038,8 @@ private fun PlatformFilterBar(
     selectedPlatform: PlatformCategory,
     onSelectPlatform: (PlatformCategory) -> Unit,
 ) {
+    val glass = LocalLiquidGlassColors.current
+    val colorScheme = MaterialTheme.colorScheme
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -824,10 +1047,30 @@ private fun PlatformFilterBar(
     ) {
         release.availableCategories.forEach { category ->
             val count = release.platformCounts[category] ?: 0
+            val isSelected = selectedPlatform == category
             FilterChip(
-                selected = selectedPlatform == category,
+                selected = isSelected,
                 onClick = { onSelectPlatform(category) },
-                modifier = Modifier.testTag("platform_chip_${category.name}"),
+                shape = PillShape,
+                colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                    containerColor = glass.glassSurface,
+                    selectedContainerColor = colorScheme.primaryContainer.copy(alpha = 0.85f),
+                    labelColor = colorScheme.onSurface,
+                    selectedLabelColor = colorScheme.onPrimaryContainer,
+                    iconColor = colorScheme.onSurfaceVariant,
+                    selectedLeadingIconColor = colorScheme.primary,
+                ),
+                border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = isSelected,
+                    borderColor = glass.specularRimMid,
+                    selectedBorderColor = colorScheme.primary,
+                    borderWidth = 0.85.dp,
+                    selectedBorderWidth = 1.15.dp,
+                ),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("platform_chip_${category.name}"),
                 leadingIcon = if (category != PlatformCategory.ALL) {
                     {
                         Icon(
@@ -892,14 +1135,19 @@ private fun AssetDownloadCard(
     onInstallApk: (Long) -> Unit,
 ) {
     val semanticColors = LocalReleaseColors.current
+    val glass = LocalLiquidGlassColors.current
     val colorScheme = MaterialTheme.colorScheme
     val accent = platformAccentColor(asset.platform)
     val cardShape = MaterialTheme.shapes.medium
-    val borderColor = remember(asset.isRecommendedForDevice, semanticColors, colorScheme) {
+    val rimColors = remember(asset.isRecommendedForDevice, semanticColors, glass) {
         if (asset.isRecommendedForDevice) {
-            semanticColors.recommendedAccent.copy(alpha = 0.7f)
+            listOf(
+                glass.recommendedRimStart,
+                semanticColors.recommendedAccent.copy(alpha = 0.65f),
+                glass.recommendedRimEnd,
+            )
         } else {
-            colorScheme.outlineVariant
+            null
         }
     }
     val iconBgColor = remember(accent) { accent.copy(alpha = 0.14f) }
@@ -910,8 +1158,12 @@ private fun AssetDownloadCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colorScheme.surface, cardShape)
-            .border(1.dp, borderColor, cardShape)
+            .liquidGlassSurface(
+                shape = cardShape,
+                containerColor = glass.glassSurface,
+                borderWidth = if (asset.isRecommendedForDevice) 1.15.dp else 0.9.dp,
+                rimColors = rimColors,
+            )
             .padding(14.dp)
             .testTag("asset_card_${asset.name}"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -944,9 +1196,10 @@ private fun AssetDownloadCard(
                     color = colorScheme.onSurface,
                 )
 
-                Row(
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     TagPill(
                         text = asset.extensionBadgeLabel,
@@ -1221,12 +1474,14 @@ private fun LightweightTonalPillButton(
     modifier: Modifier = Modifier,
     content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
+    val glass = LocalLiquidGlassColors.current
     Row(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .defaultMinSize(minHeight = 40.dp)
             .clip(CircleShape)
-            .background(containerColor)
+            .background(containerColor.copy(alpha = 0.86f))
+            .border(0.75.dp, glass.specularRimStart, CircleShape)
             .clickable(
                 role = Role.Button,
                 onClick = onClick,

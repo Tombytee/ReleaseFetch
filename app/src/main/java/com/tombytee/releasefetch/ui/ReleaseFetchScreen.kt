@@ -2,7 +2,9 @@ package com.tombytee.releasefetch.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -59,16 +61,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tombytee.releasefetch.ui.theme.GlassAtmosphereBackdrop
+import com.tombytee.releasefetch.ui.theme.LocalLiquidGlassColors
+import com.tombytee.releasefetch.ui.theme.liquidGlassSurface
 import com.tombytee.releasefetch.BuildConfig
 import com.tombytee.releasefetch.R
 import com.tombytee.releasefetch.data.download.ApkInstallHelper
@@ -481,20 +488,59 @@ fun ReleaseFetchScreen(
         }
     }
 
+    val glass = LocalLiquidGlassColors.current
+
     // Exclude IME insets so keyboard opening/closing animation does not relayout the entire LazyColumn
-    Scaffold(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-    ) { innerPadding ->
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
+    Box(modifier = modifier.fillMaxSize()) {
+        GlassAtmosphereBackdrop()
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
+            snackbarHost = {
+                SnackbarHost(hostState = snackbarHostState) { data ->
+                    androidx.compose.material3.Snackbar(
+                        snackbarData = data,
+                        shape = MaterialTheme.shapes.medium,
+                        containerColor = glass.dialogContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        actionColor = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            },
+        ) { innerPadding ->
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
             val isExpandedLayout = maxWidth >= 840.dp
+            val onCopyReleaseNotes = remember(clipboardManager, coroutineScope, snackbarHostState) {
+                { notes: String ->
+                    clipboardManager.setText(AnnotatedString(notes))
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Release notes copied to clipboard.")
+                    }
+                    Unit
+                }
+            }
+            val onOpenReleaseOnGitHub = remember(context, coroutineScope, snackbarHostState) {
+                { url: String ->
+                    val opened = runCatching {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    }.isSuccess
+                    if (!opened) {
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar("No browser app found to open GitHub release.")
+                        }
+                    }
+                    Unit
+                }
+            }
             ReleaseFetchLayout(
                 isExpandedLayout = isExpandedLayout,
                 viewModel = viewModel,
@@ -512,7 +558,10 @@ fun ReleaseFetchScreen(
                 onRepoSelected = onRepoSelected,
                 onDownloadAsset = onDownloadAsset,
                 onInstallApk = onInstallApk,
+                onCopyReleaseNotes = onCopyReleaseNotes,
+                onOpenReleaseOnGitHub = onOpenReleaseOnGitHub,
             )
+            }
         }
     }
 
@@ -559,6 +608,9 @@ fun ReleaseFetchScreen(
             onSortOrderSelected = viewModel::onApkSortOrderSelected,
             onCancelDownload = viewModel::cancelDownload,
             onDismissRecord = viewModel::dismissDownloadRecord,
+            onRetryDownload = viewModel::retryDownload,
+            onClearFailedDownloads = viewModel::clearFailedDownloads,
+            onClearCompletedNonApk = viewModel::clearCompletedNonApkDownloads,
             onInstallApk = onInstallLibraryApk,
             onShareApk = onShareLibraryApk,
             onConfirmDeleteApks = { apksToDelete ->
@@ -594,6 +646,9 @@ fun ReleaseFetchScreen(
     if (updateResult != null) {
         AlertDialog(
             onDismissRequest = { manualUpdateDialogResult = null },
+            containerColor = glass.dialogContainer,
+            tonalElevation = 0.dp,
+            shape = MaterialTheme.shapes.extraLarge,
             icon = {
                 Icon(
                     imageVector = when (updateResult) {
@@ -702,6 +757,8 @@ private fun ReleaseFetchLayout(
     onRepoSelected: (String) -> Unit,
     onDownloadAsset: (ClassifiedAsset, String) -> Unit,
     onInstallApk: (Long) -> Unit,
+    onCopyReleaseNotes: (String) -> Unit,
+    onOpenReleaseOnGitHub: (String) -> Unit,
 ) {
     val analysisState by viewModel.analysisState.collectAsStateWithLifecycle()
     val pinnedRepoNames by viewModel.pinnedRepoNames.collectAsStateWithLifecycle()
@@ -731,6 +788,7 @@ private fun ReleaseFetchLayout(
         readyState?.activeRelease,
         readyState?.selectedPlatform,
         readyState?.visibleAssetLimit,
+        readyState?.assetSearchQuery,
     ) {
         if (readyState == null) {
             emptyList()
@@ -739,6 +797,7 @@ private fun ReleaseFetchLayout(
                 release = readyState.activeRelease,
                 selectedPlatform = readyState.selectedPlatform,
                 visibleAssetLimit = readyState.visibleAssetLimit,
+                assetSearchQuery = readyState.assetSearchQuery,
             )
         }
     }
@@ -841,6 +900,9 @@ private fun ReleaseFetchLayout(
                     onRevealMoreAssets = viewModel::revealMoreAssets,
                     onCancelDownload = viewModel::cancelDownload,
                     onInstallApk = onInstallApk,
+                    onAssetSearchQueryChanged = viewModel::onAssetSearchQueryChanged,
+                    onCopyReleaseNotes = onCopyReleaseNotes,
+                    onOpenReleaseOnGitHub = onOpenReleaseOnGitHub,
                     showExpandedPlaceholder = true,
                 )
             }
@@ -867,28 +929,17 @@ private fun ReleaseFetchLayout(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.TopCenter,
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxHeight()
                     .widthIn(max = 640.dp),
             ) {
-                TopBrandBar(
-                    activeDownloadCountFlow = viewModel.activeDownloadCount,
-                    downloadsListFlow = viewModel.downloadsList,
-                    onOpenDownloads = onOpenDownloads,
-                    onBrandClick = viewModel::resetToHome,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    isCheckingUpdatesFlow = appUpdateManager?.isCheckingManual,
-                    onCheckUpdates = appUpdateManager?.let { manager -> manager::checkForUpdatesManually },
-                    onOpenAboutDeveloper = onOpenAboutDeveloper,
-                )
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
+                        .fillMaxSize()
                         .testTag("main_release_list"),
-                    contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 14.dp),
+                    contentPadding = PaddingValues(start = 16.dp, top = 86.dp, end = 16.dp, bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     item(key = "device_banner", contentType = "device_banner") {
@@ -936,6 +987,9 @@ private fun ReleaseFetchLayout(
                             onRevealMoreAssets = viewModel::revealMoreAssets,
                             onCancelDownload = viewModel::cancelDownload,
                             onInstallApk = onInstallApk,
+                            onAssetSearchQueryChanged = viewModel::onAssetSearchQueryChanged,
+                            onCopyReleaseNotes = onCopyReleaseNotes,
+                            onOpenReleaseOnGitHub = onOpenReleaseOnGitHub,
                             showExpandedPlaceholder = false,
                         )
                     }
@@ -947,6 +1001,19 @@ private fun ReleaseFetchLayout(
                         Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.ime))
                     }
                 }
+
+                TopBrandBar(
+                    activeDownloadCountFlow = viewModel.activeDownloadCount,
+                    downloadsListFlow = viewModel.downloadsList,
+                    onOpenDownloads = onOpenDownloads,
+                    onBrandClick = viewModel::resetToHome,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    isCheckingUpdatesFlow = appUpdateManager?.isCheckingManual,
+                    onCheckUpdates = appUpdateManager?.let { manager -> manager::checkForUpdatesManually },
+                    onOpenAboutDeveloper = onOpenAboutDeveloper,
+                )
             }
         }
     }
@@ -995,6 +1062,9 @@ private fun LazyListScope.analysisResultItems(
     onRevealMoreAssets: () -> Unit,
     onCancelDownload: (Long) -> Unit,
     onInstallApk: (Long) -> Unit,
+    onAssetSearchQueryChanged: (String) -> Unit,
+    onCopyReleaseNotes: (String) -> Unit,
+    onOpenReleaseOnGitHub: (String) -> Unit,
     showExpandedPlaceholder: Boolean,
 ) {
     when (analysisState) {
@@ -1002,11 +1072,15 @@ private fun LazyListScope.analysisResultItems(
             if (showExpandedPlaceholder) {
                 item(key = "expanded_placeholder", contentType = "placeholder") {
                     val shape = MaterialTheme.shapes.large
+                    val glass = LocalLiquidGlassColors.current
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surface, shape)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                            .liquidGlassSurface(
+                                shape = shape,
+                                containerColor = glass.glassSurface,
+                                borderWidth = 1.dp,
+                            )
                             .padding(32.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -1073,6 +1147,9 @@ private fun LazyListScope.analysisResultItems(
                 onRevealMoreAssets = onRevealMoreAssets,
                 onCancelDownload = onCancelDownload,
                 onInstallApk = onInstallApk,
+                onAssetSearchQueryChanged = onAssetSearchQueryChanged,
+                onCopyReleaseNotes = onCopyReleaseNotes,
+                onOpenReleaseOnGitHub = onOpenReleaseOnGitHub,
             )
         }
     }

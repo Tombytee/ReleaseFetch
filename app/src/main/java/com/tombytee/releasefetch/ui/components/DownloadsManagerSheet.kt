@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -41,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tombytee.releasefetch.R
 import com.tombytee.releasefetch.data.download.ApkSortOrder
@@ -49,6 +52,7 @@ import com.tombytee.releasefetch.data.download.FolderAccessState
 import com.tombytee.releasefetch.data.download.FolderPermissionKind
 import com.tombytee.releasefetch.data.download.ScannedApkFile
 import com.tombytee.releasefetch.domain.DownloadItemState
+import com.tombytee.releasefetch.ui.theme.LocalLiquidGlassColors
 import com.tombytee.releasefetch.ui.theme.MonoFontFamily
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -74,6 +78,9 @@ fun DownloadsManagerSheet(
     onSortOrderSelected: (ApkSortOrder) -> Unit,
     onCancelDownload: (Long) -> Unit,
     onDismissRecord: (Long) -> Unit,
+    onRetryDownload: (Long) -> Unit = {},
+    onClearFailedDownloads: () -> Unit = {},
+    onClearCompletedNonApk: () -> Unit = {},
     onInstallApk: (ScannedApkFile) -> Unit,
     onShareApk: (ScannedApkFile) -> Unit,
     onConfirmDeleteApks: (List<ScannedApkFile>) -> Unit,
@@ -97,9 +104,13 @@ fun DownloadsManagerSheet(
         }
     }
 
+    val glass = LocalLiquidGlassColors.current
     ModalBottomSheet(
         onDismissRequest = onDismissSheet,
         sheetState = sheetState,
+        containerColor = glass.glassSheetContainer,
+        scrimColor = glass.scrimColor,
+        tonalElevation = 0.dp,
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val adaptiveMaxHeight = if (constraints.hasBoundedHeight) {
@@ -113,6 +124,7 @@ fun DownloadsManagerSheet(
                     .fillMaxWidth()
                     .heightIn(max = adaptiveMaxHeight)
                     .navigationBarsPadding()
+                    .imePadding()
                     .testTag("downloads_manager_sheet"),
             ) {
                 // Fixed Top Header
@@ -178,12 +190,13 @@ fun DownloadsManagerSheet(
                             Text(
                                 text = stringResource(R.string.action_open_downloads),
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(color = glass.specularRimMid)
 
                 LazyColumn(
                     modifier = Modifier
@@ -244,12 +257,26 @@ fun DownloadsManagerSheet(
                     // 4. Failed Downloads Section (kept separate so Active count stays accurate)
                     if (failedDownloads.isNotEmpty()) {
                         item(key = "failed_header", contentType = "section_header") {
-                            Text(
-                                text = "Failed Downloads (${failedDownloads.size})",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.error,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Failed Downloads (${failedDownloads.size})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                TextButton(
+                                    onClick = onClearFailedDownloads,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("clear_failed_downloads_button"),
+                                ) {
+                                    Text("Clear All")
+                                }
+                            }
                         }
                         items(
                             items = failedDownloads,
@@ -260,6 +287,7 @@ fun DownloadsManagerSheet(
                                 item = item,
                                 onCancelDownload = onCancelDownload,
                                 onDismissRecord = onDismissRecord,
+                                onRetryDownload = onRetryDownload,
                             )
                         }
                     }
@@ -267,12 +295,26 @@ fun DownloadsManagerSheet(
                     // 5. Other Session Non-APK Downloads (if any)
                     if (completedNonApkDownloads.isNotEmpty()) {
                         item(key = "non_apk_header", contentType = "section_header") {
-                            Text(
-                                text = "Other Completed Downloads",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Other Completed Downloads",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                TextButton(
+                                    onClick = onClearCompletedNonApk,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("clear_other_downloads_button"),
+                                ) {
+                                    Text("Clear")
+                                }
+                            }
                         }
                         items(
                             items = completedNonApkDownloads,

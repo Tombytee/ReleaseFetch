@@ -1,9 +1,12 @@
 package com.tombytee.releasefetch
 
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -26,6 +29,7 @@ import com.tombytee.releasefetch.ui.ReleaseAnalyzerViewModel
 import com.tombytee.releasefetch.ui.ReleaseFetchScreen
 import com.tombytee.releasefetch.ui.components.MandatoryUpdateScreen
 import com.tombytee.releasefetch.ui.theme.ReleaseFetchTheme
+import com.tombytee.releasefetch.ui.theme.ThemePreferences
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,9 +90,25 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            val themeOverride by com.tombytee.releasefetch.ui.theme.ThemePreferences.isDarkModeFlow(applicationContext)
+            val themeOverride by ThemePreferences.isDarkModeFlow(applicationContext)
                 .collectAsStateWithLifecycle(initialValue = null)
             val useDark = themeOverride ?: androidx.compose.foundation.isSystemInDarkTheme()
+
+            DisposableEffect(useDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (useDark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (useDark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                )
+                onDispose {}
+            }
 
             ReleaseFetchTheme(darkTheme = useDark) {
                 val updateState by updateManager.uiState.collectAsStateWithLifecycle()
