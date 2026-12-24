@@ -1,13 +1,13 @@
 # Automatically builds the Android APK on push to main (or manual dispatch)
 # and attaches it to a Draft GitHub Release so you can add release notes and update.json manually.
 #
-# Recommended GitHub Repository Secrets (Settings -> Secrets and variables -> Actions):
+# Optional GitHub Repository Secrets (Settings -> Secrets and variables -> Actions):
 #   - UPLOAD_KEYSTORE_BASE64 : Base64-encoded contents of your release upload keystore (.jks, alias: "upload")
 #   - STORE_PASSWORD         : Password for the upload keystore
 #   - KEY_PASSWORD           : Password for the "upload" key inside the keystore
 #
-# If those 3 secrets are not configured yet, the workflow safely builds a debug APK
-# (app-debug.apk) so CI stays green and attaches it as a draft test build + workflow artifact.
+# If those 3 secrets are not configured, the workflow safely builds an installable debug APK
+# (app-debug.apk) so CI stays green and attaches it as a draft build + workflow artifact.
 
 name: Build & Draft Release APK
 
@@ -41,11 +41,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
+
+      - name: Set up Android SDK & Licenses
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 36.1 SDK & Build-Tools
+        shell: bash
+        run: |
+          SDK_MANAGER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDK_MANAGER" ]]; then
+            SDK_MANAGER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}" -name sdkmanager -type f 2>/dev/null | head -n1)"
+          fi
+          if [[ -n "$SDK_MANAGER" ]]; then
+            yes | "$SDK_MANAGER" --licenses >/dev/null 2>&1 || true
+            "$SDK_MANAGER" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0" || true
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -93,7 +108,12 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          ./gradlew :app:assembleRelease \
+            --no-daemon \
+            --no-configuration-cache \
+            --console=plain \
+            --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
           if [[ ! -f "$APK_PATH" ]]; then
             echo "::error::Expected APK not found at $APK_PATH"
@@ -110,7 +130,18 @@ jobs:
           if [[ ! -f debug.keystore && -f debug.keystore.base64 ]]; then
             tr -d '[:space:]' < debug.keystore.base64 | base64 --decode > debug.keystore
           fi
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          if ! keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+            rm -f debug.keystore
+            keytool -genkeypair -v -keystore debug.keystore -storepass android \
+              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          ./gradlew :app:assembleDebug \
+            --no-daemon \
+            --no-configuration-cache \
+            --console=plain \
+            --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
           if [[ ! -f "$APK_PATH" ]]; then
             echo "::error::Expected APK not found at $APK_PATH"
@@ -146,7 +177,7 @@ jobs:
             - **Commit:** `${{ github.sha }}`
 
             > Replace this draft note with your final release notes, publish the release, and then update `update.json` with the published APK download URL.
-            ${{ steps.signing.outputs.has_release_signing != 'true' && '> ⚠️ **Warning:** Built as a **debug** APK because `UPLOAD_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` secrets are not configured yet. Do not publish this as a production update over a release-signed install.' || '' }}
+            ${{ steps.signing.outputs.has_release_signing != 'true' && '> ⚠️ **Warning:** Built as a **debug** APK because `UPLOAD_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` secrets are not configured yet.' || '' }}
 
       - name: Clean up decoded keystores
         if: always()
