@@ -68,7 +68,7 @@
         "state": "uploaded",
         "size": 20288504,
         "digest": "sha256:aeb4215f43e1b180eb270c45ab484273696286c20666f032f792857359022bbf",
-        "download_count": 7,
+        "download_count": 8,
         "created_at": "2026-12-24T07:07:24Z",
         "updated_at": "2026-12-24T07:07:41Z",
         "browser_download_url": "https://github.com/Tombytee/ReleaseFetch/releases/download/v1.9/app-debug.apk"
